@@ -18,11 +18,6 @@ body{display:flex;flex-direction:column}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--soft);flex:none}
 .dot.ok{background:var(--green)}.dot.mid{background:var(--amber)}.dot.bad{background:var(--red)}
 .status .act{color:var(--blue);font-weight:600}
-.alarm{display:flex;align-items:center;gap:12px;padding:10px 14px;font-weight:600;background:var(--amber);color:#14212B}
-.alarm.l2{background:#C8102E;color:#fff}
-.alarm span{flex:1;min-width:0}
-.alarm small{display:block;font-weight:400;font-size:14px}
-.alarm button{border:1.5px solid currentColor;border-radius:6px;min-height:44px;padding:0 12px;font-weight:600;font-size:15px}
 #tools{position:absolute;z-index:2;right:10px;bottom:calc(var(--dock,150px) + 14px);display:flex;flex-direction:column;border-radius:10px;overflow:hidden;background:var(--paper);box-shadow:0 1px 5px rgba(20,33,43,.35)}
 #tools button{width:50px;height:50px;display:grid;place-items:center}
 #tools button+button{border-top:1px solid var(--line)}
@@ -43,7 +38,7 @@ body{display:flex;flex-direction:column}
 .stagebar{display:flex;align-items:center;gap:8px;padding:0 4px 0 14px;border-bottom:1px solid var(--line);min-height:46px;font-weight:600}
 .stagebar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .swatch{width:20px;height:5px;border-radius:3px;flex:none;display:inline-block}
-nav{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line)}
+nav{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
 nav button{min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:12.5px;font-weight:500}
 nav .on{color:var(--red)}
 .draftbar{padding:10px 14px}
@@ -98,14 +93,7 @@ progress{width:100%;height:8px;accent-color:var(--blue)}
 .pos.old{background:#7C8791}
 .pos i{position:absolute;left:50%;top:50%;width:0;height:0;margin:-29px 0 0 -8px;border:8px solid transparent;border-bottom:13px solid #0A5FD0;border-top:0;transform-origin:8px 29px;display:none}
 .pos.dir i{display:block}
-/* Taschenmodus: schwarze Pixel sind auf OLED aus */
-#pocket{position:fixed;inset:0;z-index:20;background:#000;color:#7E8A93;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:30px;touch-action:none}
-#pocket b{font-size:44px;font-weight:600;font-variant-numeric:tabular-nums;color:#A9B4BC}
-#pocket button{margin-top:44px;width:210px;height:64px;border:1px solid #39434B;border-radius:12px;position:relative;overflow:hidden;color:#A9B4BC}
-#pocket button::before{content:"";position:absolute;inset:0;background:#26303A;transform:scaleX(0);transform-origin:0 0}
-#pocket button.hold::before{transform:scaleX(1);transition:transform 1.2s linear}
-#pocket button span{position:relative}
-#pocket.l1{background:#5A4300;color:#FFE9A8}#pocket.l1 b{color:#FFE9A8}
-#pocket.l2{background:#C8102E;color:#fff}#pocket.l2 b{color:#fff}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(min-width:760px){#sheet{left:auto;right:16px;bottom:16px;width:420px;border-radius:14px}#dock{right:auto;width:420px}}
+:root[data-t=dunkel] #map{background:#000}:root[data-t=dunkel] #scale{color:#E3E9ED;border-color:#E3E9ED;text-shadow:0 0 2px #000,0 0 2px #000,0 0 2px #000}:root[data-t=dunkel] #attr{color:#A3AFB8;background:rgba(0,0,0,.7)}:root[data-t=dunkel] #cross{filter:invert(1) drop-shadow(0 0 1px #000)}:root[data-t=dunkel] .pos{background:#6BA8FF;border-color:#0B1015;box-shadow:0 0 0 2px #6BA8FF}:root[data-t=dunkel] .pos.old{background:#7C8791}:root[data-t=dunkel] #tools{box-shadow:0 0 0 1px var(--line)}
+@media(prefers-color-scheme:dark){:root:not([data-t=hell]) #map{background:#000}:root:not([data-t=hell]) #scale{color:#E3E9ED;border-color:#E3E9ED;text-shadow:0 0 2px #000,0 0 2px #000,0 0 2px #000}:root:not([data-t=hell]) #attr{color:#A3AFB8;background:rgba(0,0,0,.7)}:root:not([data-t=hell]) #cross{filter:invert(1) drop-shadow(0 0 1px #000)}:root:not([data-t=hell]) .pos{background:#6BA8FF;border-color:#0B1015;box-shadow:0 0 0 2px #6BA8FF}:root:not([data-t=hell]) .pos.old{background:#7C8791}:root:not([data-t=hell]) #tools{box-shadow:0 0 0 1px var(--line)}}

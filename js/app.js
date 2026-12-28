@@ -2,21 +2,23 @@ import * as db from './db.js';
 import * as G from './geo.js';
 import { TYPES, typeOf, typeSvg, uiIcon, addTypeImages } from './types.js';
 import { net, online, setupProtocols, addHeights, elevation, plan, download, areaState, removeArea, flushSeen } from './tiles.js';
-import { buildStyle, showBase } from './style.js';
+import { buildStyle, showBase, paintMap } from './style.js';
 import { gps, start as gpsStart, stop as gpsStop, once as gpsOnce, reschedule } from './gps.js';
-import { warn, evaluate, interval, signal, tone, unlockAudio, resetWarn } from './warn.js';
 import { parseGpx, toGpx } from './gpx.js';
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const $ = s => document.querySelector(s);
-const COLORS = ['#A3007D', '#0A5FD0', '#1D7A3E', '#C65102', '#5B3FA6', '#14212B'];
+const COLORS = ['#A3007D', '#0A5FD0', '#1D7A3E', '#C65102', '#5B3FA6', '#14212B'], COLORS_D = ['#FF6BDD', '#6BA8FF', '#5FD08A', '#FF9A4D', '#B79CFF', '#E3E9ED'];
 
 // ---------- Zustand ----------
 const S = {
-  set: { offline: false, base: 'karte', slope: false, gps: 'spar', every: 30, theme: 'auto', coord: 'deg', sos: '112', off: 75, pace: 1, sound: true, sharp: false },
-  items: [], tours: [], areas: [], nav: null, follow: true, compass: false, heading: null, rec: null, draft: null, wake: null, pocket: false,
+  set: { offline: false, base: 'karte', slope: false, gps: 'spar', every: 30, theme: 'auto', pace: 1, sharp: false },
+  items: [], tours: [], areas: [], nav: null, follow: true, compass: false, heading: null, rec: null, draft: null, wake: null, near: null,
 };
 const saveSet = () => db.put('kv', S.set, 'set');
 const item = id => S.items.find(i => i.id === id), tour = id => S.tours.find(t => t.id === id);
+const darkQ = matchMedia('(prefers-color-scheme: dark)'), isDark = () => S.set.theme === 'dunkel' || (S.set.theme === 'auto' && darkQ.matches);
+// Auf schwarzem Grund kräftigere Töne, sonst verschwinden dunkle Linien
+const glow = c => { if (!isDark()) return c; const v = [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)); return '#' + v.map(x => Math.round(x + (255 - x) * .4).toString(16).padStart(2, '0')).join(''); };
 const visible = i => i.visible !== false && (!i.tour || tour(i.tour)?.visible !== false);
 const stageOf = () => { if (!S.nav) return null; const t = tour(S.nav.tour), s = t?.stages.find(x => x.id === S.nav.stage); return s ? { t, s, i: t.stages.indexOf(s) } : null; };
 
@@ -72,9 +74,9 @@ function drawItems() {
   const a = [], l = [], p = [];
   for (const i of S.items) {
     if (!visible(i) || i.id === S.draft?.edit) continue;
-    const t = typeOf(i.type), pr = { id: i.id, name: i.name, type: t.id, color: t.color, hz: t.hazard ? 1 : 0 };
+    const t = typeOf(i.type), pr = { id: i.id, name: i.name, type: t.id, color: glow(t.color), hz: t.hazard ? 1 : 0 };
     if (i.kind === 'area' || i.kind === 'circle') { a.push(ft({ type: 'Polygon', coordinates: ringOf(i).map(xy) }, pr)); if (t.id !== 'korridor') p.push(ft({ type: 'Point', coordinates: i.kind === 'circle' ? i.coords[0] : center(i.coords) }, pr)); }
-    else if (i.kind === 'line' || i.kind === 'track') { l.push(ft({ type: 'LineString', coordinates: xy(i.coords) }, i.kind === 'track' ? { ...pr, color: '#0A5FD0' } : pr)); if (i.kind === 'line') p.push(ft({ type: 'Point', coordinates: i.coords[i.coords.length >> 1] }, pr)); }
+    else if (i.kind === 'line' || i.kind === 'track') { l.push(ft({ type: 'LineString', coordinates: xy(i.coords) }, i.kind === 'track' ? { ...pr, color: glow('#0A5FD0') } : pr)); if (i.kind === 'line') p.push(ft({ type: 'Point', coordinates: i.coords[i.coords.length >> 1] }, pr)); }
     else p.push(ft({ type: 'Point', coordinates: i.coords[0] }, pr));
   }
   setSrc('areas', a); setSrc('lines', l); setSrc('points', p);
@@ -82,16 +84,16 @@ function drawItems() {
 function center(c) { const [[a, b], [d, e]] = G.bounds(c), m = [(a + d) / 2, (b + e) / 2]; return G.inRing(m, c) ? m : G.nearestOnLine(m, c).pt.slice(0, 2); }
 function drawTours() {
   const f = [];
-  for (const t of S.tours) if (t.visible !== false) t.stages.forEach((s, i) => { const c = COLORS[(COLORS.indexOf(t.color) + i) % COLORS.length], on = S.nav?.stage === s.id; if (s.coords.length > 1 && s.id !== S.draft?.edit) f.push(ft({ type: 'LineString', coordinates: xy(s.coords) }, { tour: t.id, id: s.id, color: c, active: on ? 1 : 0, label: t.stages.length > 1 ? `Tag ${i + 1}` : '' })); });
+  for (const t of S.tours) if (t.visible !== false) t.stages.forEach((s, i) => { const c = stageColor(t, i), on = S.nav?.stage === s.id; if (s.coords.length > 1 && s.id !== S.draft?.edit) f.push(ft({ type: 'LineString', coordinates: xy(s.coords) }, { tour: t.id, id: s.id, color: c, active: on ? 1 : 0, label: t.stages.length > 1 ? `Tag ${i + 1}` : '' })); });
   f.sort((a, b) => a.properties.active - b.properties.active); setSrc('stages', f);
 }
-const stageColor = (t, i) => COLORS[(Math.max(0, COLORS.indexOf(t.color)) + i) % COLORS.length];
+const stageColor = (t, i) => (isDark() ? COLORS_D : COLORS)[(Math.max(0, COLORS.indexOf(t.color)) + i) % COLORS.length];
 const redraw = () => { drawItems(); drawTours(); };
 function setBox(b) { setSrc('box', b ? [ft({ type: 'Polygon', coordinates: [[b[0], [b[1][0], b[0][1]], b[1], [b[0][0], b[1][1]], b[0]]] })] : []); }
 function fit(c) { if (!c.length) return; setFollow(false); map.fitBounds(G.bounds(c), { padding: { top: 90, bottom: ($('#sheet').hidden ? $('#dock').offsetHeight : Math.min(innerHeight * .45, $('#sheet').offsetHeight)) + 40, left: 40, right: 70 }, maxZoom: 16, animate: false }); }
 function applyBase() {
-  const vec = !online();
-  showBase(map, S.set.base, S.set.slope && S.set.base !== 'ohne', vec);
+  const dark = isDark(), vec = !online() || dark;
+  paintMap(map, dark); showBase(map, S.set.base, S.set.slope && S.set.base !== 'ohne', vec, dark);
   const osm = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
   $('#attr').innerHTML = S.set.base === 'ohne' ? '' : S.set.base === 'karte' && !vec && !S.set.slope ? osm : `${osm}${S.set.base === 'karte' && !vec ? '' : ' © OpenMapTiles OpenFreeMap'}${S.set.base === 'topo' || S.set.slope ? ' · Höhen: Terrain Tiles' : ''}`;
 }
@@ -121,22 +123,16 @@ map.on('click', e => {
 
 // ---------- Kopfzeile, Werkzeuge, Instrumente ----------
 const clock = t => t.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-const coord = p => S.set.coord === 'dm' ? G.fmtDM(p) : G.fmtDeg(p);
+const coord = G.fmtDMS;
 const age = () => gps.fix ? (Date.now() - gps.fix.t) / 1000 : Infinity;
-const stale = () => age() > Math.max(90, 3 * (gps.fast ?? S.set.every));
+const stale = () => age() > Math.max(90, 3 * S.set.every);
 function paintTop() {
   const f = gps.fix, off = !online(), old = stale();
   const g = gps.state === 'verboten' ? ['bad', gps.error] : gps.mode === 'aus' ? ['', 'GPS aus'] : !f ? ['mid', gps.error || 'Sucht GPS'] : old ? ['bad', `GPS alt, ${age() < 5400 ? Math.round(age() / 60) + ' min' : clock(new Date(f.t))}`] : [f.acc <= 15 ? 'ok' : f.acc <= 50 ? 'mid' : 'bad', `GPS ±${Math.round(f.acc)} m`];
   const bar = h('div', { cls: 'status' },
     h('button', { on: { click: () => gpsSheet() }, 'aria-label': 'GPS-Einstellungen, ' + g[1] }, h('i', { cls: 'dot ' + g[0] }), g[1]),
     h('button', { cls: S.set.offline ? 'act' : '', on: { click: toggleOffline }, 'aria-pressed': S.set.offline }, off && ic('offline', 20), S.set.offline ? 'Offline-Modus' : off ? 'Kein Netz' : 'Online'));
-  const w = [];
-  if (warn.on) {
-    const a = warn.list[0];
-    if (gps.mode !== 'aus' && (old || !f)) w.push(h('div', { cls: 'alarm l2', role: 'alert' }, h('span', {}, 'Warnmodus ohne GPS', h('small', {}, f ? 'Die Position ist veraltet. Gefahren werden gerade nicht erkannt.' : 'Noch keine Position. Gefahren werden gerade nicht erkannt.'))));
-    else if (a) w.push(h('div', { cls: 'alarm l' + a.level, role: 'alert' }, ic('warn', 28), h('span', {}, a.text, warn.list[1] && h('small', {}, warn.list[1].text)), h('button', { on: { click: () => { warn.snooze = Date.now() + 300000; paintTop(); toast('Ton für 5 Minuten stumm. Neue Gefahren melden sich trotzdem.'); } } }, Date.now() < warn.snooze ? 'Stumm' : 'Stumm 5 min')));
-  }
-  $('#top').replaceChildren(bar, ...w);
+  $('#top').replaceChildren(bar);
 }
 function paintTools() {
   const b = (n, l, f, on) => h('button', { 'aria-label': l, cls: on ? 'on' : '', on: { click: f } }, ic(n, 26));
@@ -168,15 +164,15 @@ function paintDock() {
       cell(p ? clock(new Date(Date.now() + p.min * 60000)) : '–', p ? `Ankunft, ${G.fmtMin(p.min)}` : 'Ankunft'),
       cell(p ? G.fmtM(p.d) : '–', p && p.d > 40 ? `zur Route, ${compass(G.bearing(f.p, p.pt))}` : 'neben der Route')));
   } else {
-    parts.push(h('button', { cls: 'coord', on: { click: sosSheet }, 'aria-label': 'Position und Notruf' }, h('span', {}, f ? coord(f.p) : 'Noch keine Position'), h('span', {}, f ? clock(new Date(f.t)) : '')));
-    const nr = warn.near;
+    parts.push(h('button', { cls: 'coord', on: { click: posSheet }, 'aria-label': 'Position' }, h('span', {}, f ? coord(f.p) : 'Noch keine Position'), h('span', {}, f ? clock(new Date(f.t)) : '')));
+    const nr = S.near;
     parts.push(h('button', { cls: 'inst', on: { click: () => gpsSheet() } },
       cell(f?.alt != null ? `${Math.round(f.alt)} m` : '–', f?.altAcc ? `Höhe ±${Math.round(f.altAcc)} m` : 'Höhe'),
       cell(f?.speed != null ? `${(f.speed * 3.6).toFixed(1).replace('.', ',')}` : '–', 'km/h'),
       cell(nr && nr.d < 20000 ? (nr.d <= 0 ? 'darin' : G.fmtM(nr.d)) : '–', nr && nr.d < 20000 ? nr.it.name : 'nächste Gefahr')));
   }
   const nb = (i, l, fn, on) => h('button', { cls: on ? 'on' : '', on: { click: fn } }, ic(i, 25), l);
-  parts.push(h('nav', {}, nb('tours', 'Touren', tourList), nb('plus', 'Hinzufügen', addSheet), nb('warn', warn.on ? 'Warnt' : 'Warnmodus', warnSheet, warn.on), nb('gear', 'Mehr', moreSheet)));
+  parts.push(h('nav', {}, nb('tours', 'Touren', tourList), nb('plus', 'Hinzufügen', addSheet), nb('gear', 'Mehr', moreSheet)));
   $('#dock').replaceChildren(...parts); dockSize();
 }
 let dockH = 0;
@@ -189,26 +185,18 @@ function posDraw() {
   posM.setLngLat(f.p); if (!posM._map) posM.addTo(map);
   posEl.classList.toggle('old', stale()); setSrc('acc', f.acc > 12 ? [ft({ type: 'Polygon', coordinates: [G.circle(f.p, f.acc, 40)] })] : []);
 }
+// Nächste eingetragene Gefahr, nur zur Anzeige
 function check() {
-  const f = gps.fix; if (!f) return;
-  const n = stageOf(), r = evaluate(f, S.items.filter(visible), n?.s, S.set.off);
-  warn.near = r.near; warn.list = warn.on ? r.list : [];
-  if (warn.on) { warn.lostSince = 0; gps.fast = Math.min(S.set.every, interval(r.near, r.list, f) ?? S.set.every); signal(r.list); } else gps.fast = null;
+  const f = gps.fix; if (!f) return; S.near = null;
+  for (const it of S.items) if (visible(it) && typeOf(it.type).hazard) { const d = G.distTo(f.p, it); if (!S.near || d < S.near.d) S.near = { d, it }; }
 }
 gps.onfix = f => {
-  if (S.rec) { const l = S.rec.coords.at(-1); if (f.acc <= 40 && (!l || G.dist(l, f.p) > Math.max(8, f.acc / 2))) { S.rec.coords.push([+f.p[0].toFixed(6), +f.p[1].toFixed(6), ...(f.alt != null ? [Math.round(f.alt)] : [])]); db.put('kv', S.rec, 'rec'); if (!S.pocket) drawRec(); } }
-  check();
-  if (S.pocket) return paintPocket();
-  posDraw(); if (S.follow && !S.draft) follow(); paintTop(); paintDock(); if (S.draft) draftInfo();
+  if (S.rec) { const l = S.rec.coords.at(-1); if (f.acc <= 40 && (!l || G.dist(l, f.p) > Math.max(8, f.acc / 2))) { S.rec.coords.push([+f.p[0].toFixed(6), +f.p[1].toFixed(6), ...(f.alt != null ? [Math.round(f.alt)] : [])]); db.put('kv', S.rec, 'rec'); drawRec(); } }
+  check(); posDraw(); if (S.follow && !S.draft) follow(); paintTop(); paintDock(); if (S.draft) draftInfo();
 };
-gps.onstate = () => { if (!S.pocket) paintTop(); };
+gps.onstate = paintTop;
 const drawRec = () => setSrc('rec', S.rec?.coords.length > 1 ? [ft({ type: 'LineString', coordinates: xy(S.rec.coords) })] : []);
-// Alle 15 s prüfen, ob die Position veraltet ist. Ohne diesen Alarm würde ein Ausfall unbemerkt bleiben.
-setInterval(() => {
-  if (document.hidden) return;
-  if (warn.on && (!gps.fix || stale())) { warn.lostSince ||= Date.now(); if (Date.now() - warn.lostSince > 30000 && warn.sound && Date.now() > warn.snooze) { warn.lostSince = Date.now() + 60000 - 30000; tone(0); } }
-  if (S.pocket) paintPocket(); else { paintTop(); if (gps.fix) posEl.classList.toggle('old', stale()); }
-}, 15000);
+setInterval(() => { if (document.hidden) return; paintTop(); if (gps.fix) posEl.classList.toggle('old', stale()); }, 15000);
 function onHead(e) {
   const a = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null); if (a == null) return;
   const now = Date.now(); if (now - (onHead.t || 0) < 200) return; onHead.t = now;
@@ -225,9 +213,8 @@ async function wake(v) {
   try { S.wake = await navigator.wakeLock.request('screen'); S.wake.addEventListener('release', () => { S.wake = null; }); return true; } catch { return false; }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { flushSeen(); S.hiddenAt = Date.now(); return; }
+  if (document.hidden) { flushSeen(); return; }
   if (S.wantWake) wake(true);
-  if (warn.on && S.hiddenAt && Date.now() - S.hiddenAt > 5000) { toast(`Der Warnmodus war ${G.fmtMin(Math.max(5, (Date.now() - S.hiddenAt) / 60000))} unterbrochen, weil die App nicht im Vordergrund war.`.replace('5 min', 'kurz'), 7000); unlockAudio(); tone(0); }
 });
 
 // ---------- Offline ----------
@@ -238,11 +225,12 @@ function reloadTiles() { for (const s of ['vec', 'osm', 'hill', 'slope', 'cont']
 net.onchange = netChange;
 addEventListener('online', () => { net.bad = 0; if (!S.set.offline) netChange(); }); addEventListener('offline', netChange);
 
-// ---------- Bögen: Ansicht, GPS, Warnung ----------
+// ---------- Bögen: Ansicht, GPS ----------
 function layerSheet() {
   sheet('Kartenansicht', b => {
     b.append(seg([['karte', 'Karte'], ['topo', 'Topo'], ['ohne', 'Ohne Karte']], S.set.base, v => { S.set.base = v; saveSet(); applyBase(); refresh(); }),
-      h('p', { cls: 'hint' }, { karte: 'Klassische OSM-Karte. Ohne Netz erscheint dafür die gespeicherte Karte in denselben Farben.', topo: 'OSM-Daten mit Höhenlinien und Schummerung. Online und offline gleich.', ohne: 'Nur eigene Position, Touren und Einträge. Spart am meisten Strom.' }[S.set.base]));
+      h('p', { cls: 'hint' }, { karte: isDark() ? 'OSM-Daten in dunklen Farben. Die klassische OSM-Karte gibt es nur in heller Darstellung.' : 'Klassische OSM-Karte. Ohne Netz erscheint dafür die gespeicherte Karte in ähnlichen Farben.', topo: 'OSM-Daten mit Höhenlinien und Schummerung. Online und offline gleich.', ohne: 'Nur eigene Position, Touren und Einträge. Spart am meisten Strom.' }[S.set.base]));
+    b.append(row('Dunkle Darstellung', 'Schwarze Karte und Oberfläche, spart Strom', sw(isDark(), v => setTheme(v ? 'dunkel' : 'hell'), 'Dunkle Darstellung')));
     if (S.set.base !== 'ohne') {
       b.append(row('Hangneigung ab 30°', 'Berechnet aus groben Höhendaten, kurze Steilstufen fehlen', sw(S.set.slope, v => { S.set.slope = v; saveSet(); applyBase(); refresh(); }, 'Hangneigung')));
       if (S.set.slope) b.append(h('div', { cls: 'leg', style: 'margin-top:10px' }, [['#F0C800', '30–35°'], ['#EB7800', '35–40°'], ['#CD1428', '40–45°'], ['#78288C', 'über 45°']].map(([c, t]) => h('span', {}, h('i', { style: `background:${c}` }), t))));
@@ -254,70 +242,29 @@ function layerSheet() {
 function gpsSheet() {
   sheet('GPS', b => {
     const f = gps.fix;
-    b.append(seg([['live', 'Dauerhaft'], ['spar', 'Sparsam'], ['aus', 'Aus']], S.set.gps, v => { if (warn.on && v === 'aus') { toast('Schalte zuerst den Warnmodus aus.'); return refresh(); } S.set.gps = v; saveSet(); if (v === 'aus') { gps.mode = 'aus'; gpsStop(); } else gpsStart(v); paintTop(); refresh(); }));
+    b.append(seg([['live', 'Dauerhaft'], ['spar', 'Sparsam'], ['aus', 'Aus']], S.set.gps, v => { S.set.gps = v; saveSet(); if (v === 'aus') { gps.mode = 'aus'; gpsStop(); } else gpsStart(v); paintTop(); refresh(); }));
     b.append(h('p', { cls: 'hint' }, { live: 'Der Empfänger läuft ständig. Genau, aber höherer Verbrauch.', spar: 'Der Empfänger schaltet sich nur kurz ein und misst im eingestellten Abstand.', aus: 'Keine Ortung. Die Zieltaste misst einmalig.' }[S.set.gps]));
-    if (S.set.gps === 'spar') b.append(h('h3', {}, 'Messung alle'), seg([[10, '10 s'], [30, '30 s'], [60, '1 min'], [300, '5 min']], S.set.every, v => { S.set.every = gps.every = v; saveSet(); check(); reschedule(); }));
+    if (S.set.gps === 'spar') b.append(h('h3', {}, 'Messung alle'), seg([[10, '10 s'], [30, '30 s'], [60, '1 min'], [300, '5 min']], S.set.every, v => { S.set.every = gps.every = v; saveSet(); reschedule(); }));
     if (f) b.append(h('h3', {}, 'Letzte Messung'), h('p', { style: 'font-variant-numeric:tabular-nums' }, coord(f.p), h('br'), `${clock(new Date(f.t))}, ±${Math.round(f.acc)} m`, f.alt != null ? `, ${Math.round(f.alt)} m Höhe` : ''));
     if (gps.state === 'verboten') b.append(h('p', {}, 'Erlaube die Ortung in den iPhone-Einstellungen unter Datenschutz & Sicherheit, Ortungsdienste, Safari-Websites: „Beim Verwenden der App“ und „Genauer Standort“. Danach die App neu öffnen.'));
     b.append(h('div', { cls: 'btns' }, btn('Jetzt messen', () => { gps.state === 'verboten' ? gpsStart(S.set.gps) : gpsOnce(); toast('Messung läuft'); })));
-    b.append(h('h3', {}, 'Aufzeichnung'), row(S.rec ? `Läuft, ${G.fmtM(G.length(S.rec.coords))}` : 'Weg aufzeichnen', 'Nur solange die App geöffnet ist', sw(S.rec, async v => { if (v) { S.rec = { t: Date.now(), coords: [] }; db.put('kv', S.rec, 'rec'); if (S.set.gps === 'aus') { S.set.gps = 'spar'; saveSet(); gpsStart('spar'); } } else { const r = S.rec; S.rec = null; db.del('kv', 'rec'); if (r.coords.length > 1) { await addItem({ kind: 'track', type: 'weg', name: `Aufzeichnung ${new Date(r.t).toLocaleDateString('de-DE')}, ${clock(new Date(r.t))}`, coords: r.coords, warn: 0 }); toast('Aufzeichnung gespeichert'); } else toast('Zu wenige Punkte, nichts gespeichert'); } drawRec(); refresh(); }, 'Weg aufzeichnen')));
+    b.append(h('h3', {}, 'Aufzeichnung'), row(S.rec ? `Läuft, ${G.fmtM(G.length(S.rec.coords))}` : 'Weg aufzeichnen', 'Nur solange die App geöffnet ist', sw(S.rec, async v => { if (v) { S.rec = { t: Date.now(), coords: [] }; db.put('kv', S.rec, 'rec'); if (S.set.gps === 'aus') { S.set.gps = 'spar'; saveSet(); gpsStart('spar'); } } else { const r = S.rec; S.rec = null; db.del('kv', 'rec'); if (r.coords.length > 1) { await addItem({ kind: 'track', type: 'weg', name: `Aufzeichnung ${new Date(r.t).toLocaleDateString('de-DE')}, ${clock(new Date(r.t))}`, coords: r.coords }); toast('Aufzeichnung gespeichert'); } else toast('Zu wenige Punkte, nichts gespeichert'); } drawRec(); refresh(); }, 'Weg aufzeichnen')));
   }, { root: true });
 }
-async function setWarn(v) {
-  warn.on = v; resetWarn();
-  if (v) {
-    unlockAudio(); tone(1); if (S.set.gps === 'aus') { S.set.gps = 'spar'; saveSet(); }
-    if (gps.mode === 'aus' || gps.state === 'aus' || gps.state === 'verboten' || gps.mode === 'einmal') gpsStart(S.set.gps); else if (age() > 10) gpsOnce();
-    if (!await wake(true)) toast('Der Bildschirm lässt sich nicht wach halten. Stelle die automatische Sperre in den iPhone-Einstellungen auf „Nie“.', 8000);
-  } else { wake(false); gps.fast = null; }
-  check(); reschedule(); paintTop(); paintDock(); refresh();
-}
-function warnSheet() {
-  sheet('Warnmodus', b => {
-    const hz = S.items.filter(i => visible(i) && ((i.warn && typeOf(i.type).hazard) || (i.type === 'korridor' && i.kind === 'area')));
-    b.append(row('Vor Gefahren warnen', `${hz.length} ${hz.length === 1 ? 'Eintrag wird' : 'Einträge werden'} überwacht`, sw(warn.on, setWarn, 'Warnmodus')),
-      h('p', { style: 'margin-top:12px' }, h('strong', {}, 'Die Warnung läuft nur, solange die App offen und das iPhone entsperrt ist.'), ' iOS hält Web-Apps an, sobald du sperrst oder die App wechselst. Der Bildschirm bleibt deshalb an. Für die Tasche gibt es den Taschenmodus mit schwarzem Bild.'));
-    b.append(h('div', { cls: 'btns' }, h('button', { cls: 'btn pri', disabled: !warn.on, on: { click: pocketOn } }, ic('pocket', 22), 'Taschenmodus'), btn('Ton testen', () => { unlockAudio(); tone(2); })));
-    b.append(row('Warnton', 'Lautstärke vorher mit den Tasten hochstellen', sw(S.set.sound, v => { S.set.sound = warn.sound = v; saveSet(); }, 'Warnton')),
-      h('h3', {}, 'Abweichung von der Route melden ab'), seg([[0, 'Nie'], [50, '50 m'], [75, '75 m'], [150, '150 m']], S.set.off, v => { S.set.off = v; saveSet(); check(); paintTop(); }));
-    if (gps.fix && hz.length) {
-      b.append(h('h3', {}, 'In der Nähe'));
-      hz.map(i => [i, G.distTo(gps.fix.p, i)]).sort((a, c) => a[1] - c[1]).slice(0, 6).forEach(([i, d]) => b.append(h('button', { cls: 'row', on: { click: () => itemSheet(i.id) } }, ty(i.type), h('span', { cls: 'grow' }, i.name, h('small', {}, d <= 0 ? 'du bist darin' : `${G.fmtM(d)} ${compass(G.bearing(gps.fix.p, i.kind === 'point' || i.kind === 'circle' ? i.coords[0] : G.nearestOnLine(gps.fix.p, i.coords).pt))}`)), h('small', {}, i.type === 'korridor' ? 'beim Verlassen' : `ab ${i.warn} m`))));
-    }
-    b.append(h('p', { cls: 'hint', style: 'margin-top:14px' }, 'Gewarnt wird nur vor eingetragenen Gefahren. Kein Alarm heißt nicht, dass das Gelände sicher ist.'));
-  }, { root: true });
-}
-// ---------- Taschenmodus ----------
-function pocketOn() { close(); S.pocket = true; $('#map').style.display = 'none'; $('#pocket').hidden = false; paintPocket(true); }
-function pocketOff() { S.pocket = false; $('#pocket').hidden = true; $('#map').style.display = ''; map.resize(); posDraw(); drawRec(); if (S.follow && gps.fix) follow(); paintTop(); paintDock(); }
-function paintPocket(full) {
-  const e = $('#pocket'), a = warn.list[0], lost = !gps.fix || stale();
-  if (full) {
-    const k = h('button', {}, h('span', {}, 'Zum Öffnen halten')); let t;
-    const up = () => { clearTimeout(t); k.classList.remove('hold'); };
-    k.addEventListener('pointerdown', ev => { ev.preventDefault(); k.classList.add('hold'); t = setTimeout(pocketOff, 1200); }); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) k.addEventListener(n, up);
-    e.replaceChildren(h('b'), h('div', { style: 'font-size:19px;max-width:300px' }), h('div'), k);
-  }
-  e.className = lost && gps.fix ? 'l2' : a ? 'l' + a.level : '';
-  const [x, y, z] = e.children; x.textContent = lost ? 'Kein GPS' : a ? (a.level === 2 ? 'Achtung' : 'Vorsicht') : clock(new Date());
-  y.textContent = lost ? 'Gefahren werden gerade nicht erkannt' : a ? a.text : warn.near ? `${warn.near.it.name}: ${G.fmtM(warn.near.d)}` : 'Keine Gefahr eingetragen';
-  const p = progress(); z.textContent = p ? `Noch ${G.fmtM(p.left)}, Ankunft ${clock(new Date(Date.now() + p.min * 60000))}` : '';
-}
-
 // ---------- Hinzufügen und Zeichnen ----------
 function addSheet() {
   sheet('Hinzufügen', b => {
     const r = (i, l, s, f) => h('button', { cls: 'row', on: { click: f } }, ic(i, 26), h('span', { cls: 'grow' }, l, h('small', {}, s)));
     b.append(r('locate', 'Punkt an meiner Position', gps.fix ? `±${Math.round(gps.fix.acc)} m, ${clock(new Date(gps.fix.t))}` : 'Noch keine Position', () => gps.fix ? newItem('point', [[...gps.fix.p, ...(gps.fix.alt != null ? [Math.round(gps.fix.alt)] : [])]]) : toast('Noch keine Position')),
       r('plus', 'Punkt auf der Karte', 'Gefahr, Lager, Wasser und mehr', () => startDraft('point')), r('area', 'Fläche', 'Gefahrenzone, Korridor, Lagerfläche', () => startDraft('area')), r('circle', 'Kreis', 'Mittelpunkt und Radius', () => startDraft('circle')), r('line', 'Linie', 'Absturzkante, Spaltenzone, Bachlauf', () => startDraft('line')), r('tours', 'Route zeichnen', 'Wird ein Tagesabschnitt einer Tour', () => startDraft('stage')),
-      r('import', 'Datei importieren', 'GPX oder Sicherung dieser App', () => pickFile()), r('gear', 'Koordinaten eingeben', 'Dezimalgrad oder Grad und Minuten', coordSheet));
+      r('import', 'Datei importieren', 'GPX oder Sicherung dieser App', () => pickFile()), r('gear', 'Koordinaten eingeben', 'Grad, Minuten, Sekunden oder Dezimalgrad', coordSheet));
     b.append(h('p', { cls: 'hint', style: 'margin-top:12px' }, 'Schneller geht es mit langem Druck auf die Karte.'));
   }, { root: true });
 }
 function coordSheet() {
   sheet('Koordinaten', b => {
-    const i = h('input', { type: 'text', placeholder: '47.0745, 12.6939', autocapitalize: 'characters', autocomplete: 'off' });
-    b.append(field('Breite, Länge', i), h('div', { cls: 'btns' }, btn('Punkt anlegen', () => { const c = G.parseCoord(i.value); if (!c) return toast('Format nicht erkannt. Beispiel: 47.0745, 12.6939'); newItem('point', [c]); setFollow(false); map.jumpTo({ center: c, zoom: Math.max(map.getZoom(), 13) }); }, 'pri')));
+    const i = h('input', { type: 'text', placeholder: '47° 4\' 28.2" N 12° 41\' 38.0" E', autocapitalize: 'characters', autocomplete: 'off' });
+    b.append(field('Breite, Länge', i), h('div', { cls: 'btns' }, btn('Punkt anlegen', () => { const c = G.parseCoord(i.value); if (!c) return toast('Format nicht erkannt. Beispiel: 47° 4\' 28.2" N 12° 41\' 38.0" E'); newItem('point', [c]); setFollow(false); map.jumpTo({ center: c, zoom: Math.max(map.getZoom(), 13) }); }, 'pri')));
     setTimeout(() => i.focus(), 50);
   });
 }
@@ -368,10 +315,10 @@ async function draftDone(c, r) {
 }
 
 // ---------- Einträge ----------
-async function addItem(o) { const i = { id: db.uid(), note: '', ...o }; S.items.push(i); await db.put('items', i); redraw(); check(); if (!S.pocket) paintDock(); return i; }
+async function addItem(o) { const i = { id: db.uid(), note: '', ...o }; S.items.push(i); await db.put('items', i); redraw(); check(); paintDock(); return i; }
 function newItem(kind, coords, radius) {
   const t = tourFor();
-  itemForm({ kind, coords, radius, type: kind === 'point' ? 'weg' : 'gefahr', name: '', note: '', warn: kind === 'point' ? 0 : 100, tour: t }, true);
+  itemForm({ kind, coords, radius, type: kind === 'point' ? 'weg' : 'gefahr', name: '', note: '', tour: t }, true);
 }
 const tourFor = () => S.nav?.tour || (S.tours.filter(t => t.visible !== false).length === 1 ? S.tours.find(t => t.visible !== false).id : '');
 function itemForm(src, fresh) {
@@ -379,11 +326,10 @@ function itemForm(src, fresh) {
   sheet(fresh ? 'Neuer Eintrag' : 'Bearbeiten', b => {
     const name = h('input', { type: 'text', value: i.name, placeholder: typeOf(i.type).name, maxlength: 80, on: { input: e => { i.name = e.target.value; } } });
     const note = h('textarea', { value: i.note || '', on: { input: e => { i.note = e.target.value; } } });
-    const w = h('div'), paintW = () => { const t = typeOf(i.type); w.replaceChildren(...(t.hazard ? [h('h3', {}, 'Warnen ab Abstand'), seg([[0, 'Nie'], [50, '50'], [100, '100'], [200, '200'], [500, '500 m']], i.warn, v => { i.warn = v; })] : i.type === 'korridor' && areaOnly ? [h('p', { cls: 'hint' }, 'Der Warnmodus meldet sich, wenn du den Korridor verlässt.')] : [])); };
-    const save = async () => { i.name = i.name.trim() || typeOf(i.type).name; if (!typeOf(i.type).hazard) i.warn = 0; if (fresh) { await addItem(i); close(); toast(`${i.name} gespeichert`); } else { Object.assign(item(i.id), i); await db.put('items', item(i.id)); redraw(); check(); back(); } };
-    b.append(h('div', { cls: 'btns', style: 'margin-top:0' }, btn('Speichern', save, 'pri')), field('Name', name), paintTypes(i, id => { i.type = id; const d = typeOf(id).warn; i.warn = [50, 100, 200, 500].reduce((a, c) => Math.abs(c - d) < Math.abs(a - d) ? c : a, d ? 50 : 0); if (!d) i.warn = 0; name.placeholder = typeOf(id).name; paintW(); }, areaOnly), w);
+    const save = async () => { i.name = i.name.trim() || typeOf(i.type).name; if (fresh) { await addItem(i); close(); toast(`${i.name} gespeichert`); } else { Object.assign(item(i.id), i); await db.put('items', item(i.id)); redraw(); check(); back(); } };
+    b.append(h('div', { cls: 'btns', style: 'margin-top:0' }, btn('Speichern', save, 'pri')), field('Name', name), paintTypes(i, id => { i.type = id; name.placeholder = typeOf(id).name; }, areaOnly));
     if (S.tours.length) b.append(field('Gehört zu', h('select', { on: { change: e => { i.tour = e.target.value; } } }, h('option', { value: '' }, 'Keiner Tour'), S.tours.map(t => h('option', { value: t.id, selected: t.id === i.tour }, t.name)))));
-    b.append(field('Notiz', note)); paintW();
+    b.append(field('Notiz', note));
   });
 }
 function paintTypes(i, fn, area) {
@@ -399,25 +345,25 @@ function measure(i) { const f = gps.fix; if (!f) return ''; const d = G.distTo(f
 function itemSheet(id, root) {
   sheet('Eintrag', b => {
     const i = item(id); if (!i) return b.append('Der Eintrag wurde gelöscht.');
-    const t = typeOf(i.type), info = [measure(i), i.kind === 'circle' && `Radius ${G.fmtM(i.radius)}`, (i.kind === 'line' || i.kind === 'track') && `Länge ${G.fmtM(G.length(i.coords))}`, i.kind === 'point' && i.coords[0][2] != null && `Höhe ${Math.round(i.coords[0][2])} m`, t.hazard && (i.warn ? `Warnung ab ${i.warn} m` : 'Keine Warnung')].filter(Boolean);
+    const t = typeOf(i.type), info = [measure(i), i.kind === 'circle' && `Radius ${G.fmtM(i.radius)}`, (i.kind === 'line' || i.kind === 'track') && `Länge ${G.fmtM(G.length(i.coords))}`, i.kind === 'point' && i.coords[0][2] != null && `Höhe ${Math.round(i.coords[0][2])} m`].filter(Boolean);
     b.append(h('div', { cls: 'row', style: 'border:0' }, ty(i.type, 40), h('div', { cls: 'grow' }, h('strong', { style: 'font-size:19px' }, i.name), h('small', {}, i.kind === 'track' ? 'Aufzeichnung' : t.name))), i.note && h('p', { style: 'white-space:pre-wrap' }, i.note), h('p', { cls: 'hint' }, info.join('. ')));
     if (i.kind === 'point' || i.kind === 'circle') b.append(h('p', { style: 'font-variant-numeric:tabular-nums' }, coord(i.coords[0])));
     b.append(h('div', { cls: 'btns' }, btn('Auf der Karte', () => { close(); i.kind === 'point' ? (setFollow(false), map.jumpTo({ center: i.coords[0].slice(0, 2), zoom: Math.max(14, map.getZoom()) })) : fit(i.kind === 'circle' ? G.circle(i.coords[0], i.radius) : i.coords); }), btn('Bearbeiten', () => itemForm(i))),
-      h('div', { cls: 'btns' }, i.kind === 'track' ? btn('Als Route übernehmen', () => { const nt = { id: db.uid(), name: i.name, color: COLORS[S.tours.length % COLORS.length], stages: [{ id: db.uid(), name: i.name, coords: i.coords }] }; S.tours.push(nt); saveTour(nt); tourSheet(nt.id); }) : btn(i.kind === 'point' || i.kind === 'circle' ? 'Verschieben' : 'Punkte ändern', () => { if (i.coords.length > 400) return toast('Zu viele Punkte zum Bearbeiten von Hand.'); if (i.kind === 'point' || i.kind === 'circle') map.jumpTo({ center: i.coords[0].slice(0, 2) }); else fit(i.coords); startDraft(i.kind, { edit: i.id, coords: i.coords, radius: i.radius }); }), btn(i.visible === false ? 'Einblenden' : 'Ausblenden', async () => { i.visible = i.visible === false; await db.put('items', i); redraw(); check(); refresh(); if (i.visible === false && t.hazard) toast('Ausgeblendete Gefahren lösen keine Warnung aus.'); })),
+      h('div', { cls: 'btns' }, i.kind === 'track' ? btn('Als Route übernehmen', () => { const nt = { id: db.uid(), name: i.name, color: COLORS[S.tours.length % COLORS.length], stages: [{ id: db.uid(), name: i.name, coords: i.coords }] }; S.tours.push(nt); saveTour(nt); tourSheet(nt.id); }) : btn(i.kind === 'point' || i.kind === 'circle' ? 'Verschieben' : 'Punkte ändern', () => { if (i.coords.length > 400) return toast('Zu viele Punkte zum Bearbeiten von Hand.'); if (i.kind === 'point' || i.kind === 'circle') map.jumpTo({ center: i.coords[0].slice(0, 2) }); else fit(i.coords); startDraft(i.kind, { edit: i.id, coords: i.coords, radius: i.radius }); }), btn(i.visible === false ? 'Einblenden' : 'Ausblenden', async () => { i.visible = i.visible === false; await db.put('items', i); redraw(); check(); refresh(); })),
       h('div', { cls: 'btns' }, btn('Als GPX senden', () => share(`${i.name}.gpx`, toGpx(i.name, [], [i]))), delBtn('Löschen', async () => { S.items = S.items.filter(x => x !== i); await db.del('items', i.id); redraw(); check(); stack.length > 1 ? back() : close(); })));
   }, { root });
 }
 const itemRow = i => h('div', { cls: 'row' }, h('button', { cls: 'main', on: { click: () => itemSheet(i.id) } }, ty(i.type), h('span', {}, i.name, h('small', {}, measure(i) || typeOf(i.type).name))), h('button', { cls: 'ib', 'aria-label': i.visible === false ? 'Einblenden' : 'Ausblenden', on: { click: async () => { i.visible = i.visible === false; await db.put('items', i); redraw(); check(); refresh(); } } }, ic(i.visible === false ? 'eyeoff' : 'eye')));
 
 // ---------- Touren ----------
-const saveTour = async t => { await db.put('tours', t); redraw(); if (!S.pocket && !S.draft) paintDock(); };
+const saveTour = async t => { await db.put('tours', t); redraw(); if (!S.draft) paintDock(); };
 const saveNav = () => db.put('kv', S.nav ? { tour: S.nav.tour, stage: S.nav.stage } : null, 'nav');
 const stats = c => { const m = G.length(c), k = G.climb(c); return { m, k, min: G.hikeTime(m, k, S.set.pace) }; };
 const statTxt = s => `${G.fmtM(s.m)}${s.k ? `, ${Math.round(s.k.up)} m auf, ${Math.round(s.k.down)} m ab` : ''}, ${G.fmtMin(s.min)}`;
 function tourList() {
   sheet('Touren', b => {
     if (!S.tours.length) b.append(h('p', {}, 'Noch keine Tour. Importiere eine GPX-Datei oder zeichne eine Route.'));
-    for (const t of S.tours) { const m = t.stages.reduce((a, s) => a + G.length(s.coords), 0), n = S.items.filter(i => i.tour === t.id).length; b.append(h('div', { cls: 'row' }, h('button', { cls: 'main', on: { click: () => tourSheet(t.id) } }, h('i', { cls: 'swatch', style: `background:${t.color}` }), h('span', {}, t.name, h('small', {}, `${t.stages.length} ${t.stages.length === 1 ? 'Tag' : 'Tage'}, ${G.fmtM(m)}, ${n} ${n === 1 ? 'Eintrag' : 'Einträge'}`))), h('button', { cls: 'ib', 'aria-label': t.visible === false ? 'Einblenden' : 'Ausblenden', on: { click: async () => { t.visible = t.visible === false; await saveTour(t); check(); refresh(); if (t.visible === false && S.items.some(i => i.tour === t.id && i.warn)) toast('Gefahren ausgeblendeter Touren lösen keine Warnung aus.'); } } }, ic(t.visible === false ? 'eyeoff' : 'eye')))); }
+    for (const t of S.tours) { const m = t.stages.reduce((a, s) => a + G.length(s.coords), 0), n = S.items.filter(i => i.tour === t.id).length; b.append(h('div', { cls: 'row' }, h('button', { cls: 'main', on: { click: () => tourSheet(t.id) } }, h('i', { cls: 'swatch', style: `background:${stageColor(t, 0)}` }), h('span', {}, t.name, h('small', {}, `${t.stages.length} ${t.stages.length === 1 ? 'Tag' : 'Tage'}, ${G.fmtM(m)}, ${n} ${n === 1 ? 'Eintrag' : 'Einträge'}`))), h('button', { cls: 'ib', 'aria-label': t.visible === false ? 'Einblenden' : 'Ausblenden', on: { click: async () => { t.visible = t.visible === false; await saveTour(t); check(); refresh(); } } }, ic(t.visible === false ? 'eyeoff' : 'eye')))); }
     b.append(h('div', { cls: 'btns' }, btn('Importieren', () => pickFile(), 'pri', 'import'), btn('Neue Tour', () => { const t = { id: db.uid(), name: 'Neue Tour', color: COLORS[S.tours.length % COLORS.length], stages: [] }; S.tours.push(t); saveTour(t); tourSheet(t.id); })));
     const free = S.items.filter(i => !i.tour);
     if (free.length) { b.append(h('h3', {}, 'Einträge ohne Tour')); free.sort((a, c) => a.name.localeCompare(c.name, 'de')).forEach(i => b.append(itemRow(i))); }
@@ -510,7 +456,7 @@ function importSheet(name, list, notes) {
     b.append(h('p', { cls: 'hint' }, 'Art der Einträge wurde aus den Namen abgeleitet. Prüfe vor allem die Gefahren, ein Tippen ändert die Art.'));
     const st = list.filter(x => x.as === 'stage'), it = list.filter(x => x.as === 'item').sort((a, c) => typeOf(c.item.type).hazard - typeOf(a.item.type).hazard);
     if (st.length) b.append(h('h3', {}, 'Tagesabschnitte')); st.forEach(x => b.append(row(x.stage.name, statTxt(stats(x.stage.coords)), sw(x.use, v => { x.use = v; }, x.stage.name + ' importieren'))));
-    if (it.length) b.append(h('h3', {}, 'Gefahren, Orte und Flächen')); it.forEach(x => { const i = x.item; b.append(h('div', { cls: 'row' }, h('button', { cls: 'main', on: { click: () => sheet(i.name, c => c.append(paintTypes(i, id => { i.type = id; i.warn = typeOf(id).warn; back(); }, i.kind !== 'point' && i.kind !== 'line'))) } }, ty(i.type), h('span', {}, i.name, h('small', {}, `${typeOf(i.type).name}${i.kind === 'circle' ? `, Radius ${i.radius} m` : i.kind === 'area' ? ', Fläche' : i.kind === 'line' ? ', Linie' : ''}${i.warn ? `, warnt ab ${i.warn} m` : ''}`))), sw(x.use, v => { x.use = v; }, i.name + ' importieren'))); });
+    if (it.length) b.append(h('h3', {}, 'Gefahren, Orte und Flächen')); it.forEach(x => { const i = x.item; b.append(h('div', { cls: 'row' }, h('button', { cls: 'main', on: { click: () => sheet(i.name, c => c.append(paintTypes(i, id => { i.type = id; back(); }, i.kind !== 'point' && i.kind !== 'line'))) } }, ty(i.type), h('span', {}, i.name, h('small', {}, `${typeOf(i.type).name}${i.kind === 'circle' ? `, Radius ${i.radius} m` : i.kind === 'area' ? ', Fläche' : i.kind === 'line' ? ', Linie' : ''}`))), sw(x.use, v => { x.use = v; }, i.name + ' importieren'))); });
   }, { root: true });
 }
 async function share(name, text, type = 'application/gpx+xml') {
@@ -554,7 +500,7 @@ async function startJob(a) {
   let r; const old = a.bytes || 0;
   try { r = await download(a, (d, t, b) => { Object.assign(job, { done: d, total: t, bytes: b }); if (d % 10 && d !== t) return; const p = $('#jobp'); if (p) { p.max = t; p.value = d; $('#jobt').textContent = `${d} von ${t} Kacheln, ${mb(b)}`; } }, job.ac.signal); }
   catch { r = { missing: 1, bytes: 0 }; }
-  job = null; if (!had && !warn.on) wake(false);
+  job = null; if (!had) wake(false);
   Object.assign(a, { bytes: old + r.bytes, missing: r.missing, at: Date.now() }); await db.put('areas', a); if (!S.areas.includes(a)) S.areas.push(a);
   toast(r.full ? 'Der Speicher des iPhones ist voll.' : r.limit ? '50 MB erreicht, mehr erlaubt der Kartendienst je Download nicht. Speichere kleinere Gebiete.' : r.aborted ? 'Abgebrochen. Das Geladene bleibt gespeichert.' : r.missing ? `${r.missing} Kacheln fehlen. Öffne das Gebiet, um sie nachzuladen.` : `${a.name} ist offline verfügbar`, 6000); refresh();
 }
@@ -566,23 +512,26 @@ function areaSheet(a) {
   });
 }
 
-// ---------- Position und Notruf ----------
-function sosSheet() {
-  sheet('Position und Notruf', b => {
-    const f = gps.fix, n = S.set.sos;
-    if (f) { const s = G.sun(f.p), lt = x => x.always ? (x.always === 'nie' ? 'nicht heute' : 'ganztägig') : `${clock(x.a)} bis ${clock(x.b)}`; b.append(h('p', { cls: 'big' }, G.fmtDeg(f.p)), h('p', { style: 'font-variant-numeric:tabular-nums' }, G.fmtDM(f.p)), h('p', { cls: 'hint' }, `Gemessen ${clock(new Date(f.t))}, Genauigkeit ±${Math.round(f.acc)} m${f.alt != null ? `, Höhe ${Math.round(f.alt)} m` : ''}`), h('div', { cls: 'btns' }, btn('Kopieren', async () => { try { await navigator.clipboard.writeText(G.fmtDeg(f.p)); toast('Koordinaten kopiert'); } catch { toast('Kopieren nicht möglich'); } }), btn('Senden', () => navigator.share?.({ text: `Meine Position: ${G.fmtDeg(f.p)} (±${Math.round(f.acc)} m, ${clock(new Date(f.t))})` }).catch(() => {}))), h('h3', {}, 'Tageslicht heute, Uhrzeit des Geräts'), h('p', {}, `Sonne ${lt(s.sun)}`, h('br'), `Dämmerungslicht ${lt(s.twi)}`)); }
-    else b.append(h('p', {}, 'Noch keine Position.'), h('div', { cls: 'btns' }, btn('Jetzt messen', locate, 'pri')));
-    b.append(h('div', { cls: 'btns' }, h('a', { cls: 'btn', href: `tel:${n}`, style: 'background:#C8102E;color:#fff;text-decoration:none' }, ic('sos'), `${n} anrufen`)), h('p', { cls: 'hint' }, 'Ohne jeden Empfang erreicht das Telefon niemanden. Ein eigener Notsender bleibt nötig.'));
+// ---------- Position ----------
+function posSheet() {
+  sheet('Position', b => {
+    const f = gps.fix; if (!f) return b.append(h('p', {}, 'Noch keine Position.'), h('div', { cls: 'btns' }, btn('Jetzt messen', locate, 'pri')));
+    const s = G.sun(f.p), lt = x => x.always ? (x.always === 'nie' ? 'nicht heute' : 'ganztägig') : `${clock(x.a)} bis ${clock(x.b)}`, [la, lo] = G.dmsParts(f.p);
+    b.append(h('p', { cls: 'big' }, la, h('br'), lo), h('p', { cls: 'hint' }, `Gemessen ${clock(new Date(f.t))}, Genauigkeit ±${Math.round(f.acc)} m${f.alt != null ? `, Höhe ${Math.round(f.alt)} m` : ''}`),
+      h('div', { cls: 'btns' }, btn('Kopieren', async () => { try { await navigator.clipboard.writeText(coord(f.p)); toast('Koordinaten kopiert'); } catch { toast('Kopieren nicht möglich'); } }), btn('Senden', () => navigator.share?.({ text: `Meine Position: ${coord(f.p)} (±${Math.round(f.acc)} m, ${clock(new Date(f.t))})` }).catch(() => {}))),
+      h('h3', {}, 'Tageslicht heute, Uhrzeit des Geräts'), h('p', {}, `Sonne ${lt(s.sun)}`, h('br'), `Dämmerungslicht ${lt(s.twi)}`));
   }, { root: true });
 }
 // ---------- Einstellungen ----------
+function setTheme(v) { S.set.theme = v; saveSet(); theme(); applyBase(); redraw(); paintDock(); refresh(); }
+darkQ.addEventListener('change', () => { if (S.set.theme === 'auto') setTheme('auto'); });
 function theme() { const t = S.set.theme; if (t === 'auto') document.documentElement.removeAttribute('data-t'); else document.documentElement.dataset.t = t; }
 function moreSheet() {
   sheet('Mehr', b => {
     const go = (l, s, f) => h('button', { cls: 'row', on: { click: f } }, h('span', { cls: 'grow' }, l, s && h('small', {}, s)), ic('next'));
-    b.append(row('Offline-Modus', 'Lädt nichts aus dem Netz', sw(S.set.offline, toggleOffline, 'Offline-Modus')), go('Offline-Karten', S.areas.length ? `${S.areas.length} gespeichert` : 'Noch keine gespeichert', () => offlineSheet()), go('Position und Notruf', 'Koordinaten, Tageslicht', sosSheet), go('GPS und Aufzeichnung', { live: 'Dauerhaft', spar: 'Sparsam', aus: 'Aus' }[S.set.gps], gpsSheet),
-      h('h3', {}, 'Darstellung'), seg([['auto', 'Automatisch'], ['hell', 'Hell'], ['dunkel', 'Dunkel']], S.set.theme, v => { S.set.theme = v; saveSet(); theme(); }), seg([['deg', '47.0745, 12.6939'], ['dm', '47° 04,470′ N']], S.set.coord, v => { S.set.coord = v; saveSet(); paintDock(); }), row('Karte in voller Auflösung', 'Schärfer, höherer Verbrauch', sw(S.set.sharp, v => { S.set.sharp = v; saveSet(); map.setPixelRatio(Math.min(devicePixelRatio, v ? 3 : 2)); }, 'Volle Auflösung')),
-      h('h3', {}, 'Gehtempo'), seg([[1.5, 'Langsam'], [1.2, 'Gemütlich'], [1, 'Normal'], [.8, 'Zügig']], S.set.pace, v => { S.set.pace = v; saveSet(); paintDock(); }), field('Notrufnummer', h('input', { type: 'tel', value: S.set.sos, maxlength: 15, on: { change: e => { S.set.sos = e.target.value.replace(/[^\d+]/g, '') || '112'; saveSet(); } } })),
+    b.append(row('Offline-Modus', 'Lädt nichts aus dem Netz', sw(S.set.offline, toggleOffline, 'Offline-Modus')), go('Offline-Karten', S.areas.length ? `${S.areas.length} gespeichert` : 'Noch keine gespeichert', () => offlineSheet()), go('Position', 'Koordinaten, Tageslicht', posSheet), go('GPS und Aufzeichnung', { live: 'Dauerhaft', spar: 'Sparsam', aus: 'Aus' }[S.set.gps], gpsSheet),
+      h('h3', {}, 'Darstellung'), seg([['auto', 'Automatisch'], ['hell', 'Hell'], ['dunkel', 'Dunkel']], S.set.theme, setTheme), row('Karte in voller Auflösung', 'Schärfer, höherer Verbrauch', sw(S.set.sharp, v => { S.set.sharp = v; saveSet(); map.setPixelRatio(Math.min(devicePixelRatio, v ? 3 : 2)); }, 'Volle Auflösung')),
+      h('h3', {}, 'Gehtempo'), seg([[1.5, 'Langsam'], [1.2, 'Gemütlich'], [1, 'Normal'], [.8, 'Zügig']], S.set.pace, v => { S.set.pace = v; saveSet(); paintDock(); }),
       h('h3', {}, 'Daten'), h('div', { cls: 'btns' }, btn('Alles sichern', backup), btn('Wiederherstellen', () => pickFile())), h('div', { cls: 'btns' }, btn('Nach Update suchen', update)));
     const u = h('p', { cls: 'hint' }, `Version ${VERSION}`); navigator.storage?.estimate?.().then(e => { u.textContent = `Version ${VERSION}, ${mb(e.usage || 0)} belegt`; }); b.append(u, h('p', { cls: 'hint' }, 'Kartendaten © OpenStreetMap-Mitwirkende, OpenMapTiles, OpenFreeMap. Höhendaten: Terrain Tiles (Tilezen, registry.opendata.aws/terrain-tiles). Symbole: Material Design Icons.'));
   }, { root: true });
@@ -603,7 +552,7 @@ async function update() {
     Object.assign(S.set, set); Object.assign(S, { items, tours, areas, rec: rec || null }); if (nav && tour(nav.tour)) S.nav = { ...nav, at: null };
     if (view) { map.jumpTo({ center: view.c, zoom: view.z }); }
   } catch { toast('Der Gerätespeicher ist nicht verfügbar. Einträge gehen beim Schließen verloren.', 9000); }
-  net.blocked = S.set.offline; gps.every = S.set.every; warn.sound = S.set.sound; theme(); paintTop(); paintTools(); paintDock();
+  net.blocked = S.set.offline; gps.every = S.set.every; theme(); paintTop(); paintTools(); paintDock();
   if (S.set.sharp) map.setPixelRatio(Math.min(devicePixelRatio, 3));
   await ready; addTypeImages(map); applyBase(); redraw(); drawRec(); drawScale(); dockSize();
   gps.mode = S.set.gps; if (S.set.gps !== 'aus') gpsStart(S.set.gps); paintTop();
@@ -613,4 +562,4 @@ async function update() {
   navigator.storage?.persist?.().catch(() => {});
   document.documentElement.dataset.ready = '1';
 })();
-if (location.hostname === 'localhost') window.__bk = { S, map, gps, warn, net, G, db, elevation };
+if (location.hostname === 'localhost') window.__bk = { S, map, gps, net, G, db, elevation };

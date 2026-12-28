@@ -62,11 +62,12 @@ export function hikeTime(m, c, factor = 1) { const h = m / 4000, v = c ? c.up / 
 export function bounds(pts) { let a = 180, b = 90, c = -180, d = -90; for (const p of pts) { a = Math.min(a, p[0]); b = Math.min(b, p[1]); c = Math.max(c, p[0]); d = Math.max(d, p[1]); } return [[a, b], [c, d]]; }
 export const fmtM = m => m < 995 ? `${Math.round(m / (m < 100 ? 1 : 5)) * (m < 100 ? 1 : 5)} m` : `${(m / 1000).toFixed(m < 99500 ? 1 : 0).replace('.', ',')} km`;
 export const fmtMin = t => { t = Math.round(t / 5) * 5; return t < 60 ? `${t} min` : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} h`; };
-export const fmtDeg = p => `${p[1].toFixed(5)}, ${p[0].toFixed(5)}`;
-export function fmtDM(p) {
-  const f = (v, a, b, w) => { let g = Math.floor(Math.abs(v)), m = (Math.abs(v) - g) * 60; if (m >= 59.9995) { g++; m = 0; } return `${String(g).padStart(w, '0')}° ${m.toFixed(3).padStart(6, '0').replace('.', ',')}′ ${v < 0 ? b : a}`; };
-  return `${f(p[1], 'N', 'S', 2)}  ${f(p[0], 'O', 'W', 3)}`;
+// 64° 41' 25.8" N 20° 52' 29.3" W. Punkt und E, damit andere Karten-Apps die Kopie verstehen
+export function dmsParts(p) {
+  const f = (v, a, b) => { const t = Math.round(Math.abs(v) * 36000), d = Math.floor(t / 36000), m = Math.floor(t % 36000 / 600); return `${d}° ${String(m).padStart(2, '0')}' ${(t % 600 / 10).toFixed(1).padStart(4, '0')}" ${v < 0 ? b : a}`; };
+  return [f(p[1], 'N', 'S'), f(p[0], 'E', 'W')];
 }
+export const fmtDMS = p => dmsParts(p).join(' ');
 // Eingabe „64.70, -20.87“, „64,70 -20,87“ oder „64° 41.7' N 20° 52' W“
 export function parseCoord(s) {
   s = s.trim(); let m = s.match(/^([+-]?\d{1,2}(?:[.,]\d+)?)\s*°?\s*([NS]?)\s*[,;\s]\s*([+-]?\d{1,3}(?:[.,]\d+)?)\s*°?\s*([EOW]?)$/i);

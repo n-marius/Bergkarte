@@ -1,6 +1,6 @@
 # Bergkarte
 
-Web-App für das iPhone: GPS auf OSM- und Topo-Karte, offline nutzbar, mit Touren in Tagesabschnitten, Gefahrenstellen und Warnmodus. Weltweit einsetzbar. Alle Einträge bleiben auf dem Gerät.
+Web-App für das iPhone: GPS auf OSM- und Topo-Karte, offline nutzbar, mit Touren in Tagesabschnitten und Gefahrenstellen. Weltweit einsetzbar. Alle Einträge bleiben auf dem Gerät.
 
 ## Veröffentlichen
 
@@ -18,8 +18,8 @@ Seite in Safari öffnen, Teilen-Taste, „Zum Home-Bildschirm“. Danach nur noc
 
 ## Grenzen
 
-- iOS hält Web-Apps an, sobald das iPhone gesperrt oder die App gewechselt wird. Warnmodus und Aufzeichnung laufen nur im Vordergrund.
-- Gewarnt wird nur vor eingetragenen Gefahren.
+- iOS hält Web-Apps an, sobald das iPhone gesperrt oder die App gewechselt wird. Ortung und Aufzeichnung laufen nur im Vordergrund.
+- Die App zeigt den Abstand zur nächsten eingetragenen Gefahr an, warnt aber nicht.
 - Die Hangneigung stammt aus groben Höhendaten und ersetzt keine Beurteilung im Gelände.
 
 ## Datenquellen

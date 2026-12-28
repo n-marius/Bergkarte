@@ -1,6 +1,6 @@
 // Ortung. Der GPS-Empfänger läuft nur so oft, wie es der gewählte Modus verlangt.
 import { dist } from './geo.js';
-export const gps = { mode: 'spar', every: 30, fast: null, fix: null, state: 'aus', error: '', onfix: null, onstate: null };
+export const gps = { mode: 'spar', every: 30, fix: null, state: 'aus', error: '', onfix: null, onstate: null };
 let watch = null, timer = null, busy = false, gen = 0, stream = null;
 const OPT = { enableHighAccuracy: true, timeout: 25000, maximumAge: 2000 };
 const setState = (s, e = '') => { gps.state = s; gps.error = e; gps.onstate?.(); };
@@ -23,7 +23,7 @@ function burst() {
   end = setTimeout(() => { if (best) fin(); else end = setTimeout(() => { setState('sucht', 'Kein Signal'); fin(); }, 18000); }, 12000);
   stream = navigator.geolocation.watchPosition(p => { if (Date.now() - p.timestamp > 15000) return; if (!best || p.coords.accuracy <= best.coords.accuracy) best = p; if (best.coords.accuracy <= 12) fin(); }, e => { if (e.code === 1) { clearTimeout(end); navigator.geolocation.clearWatch(stream); stream = null; busy = false; bad(e); } }, { ...OPT, maximumAge: 0 });
 }
-function next() { clearTimeout(timer); if (gps.mode === 'spar') timer = setTimeout(burst, Math.max(5, gps.fast ?? gps.every) * 1000); }
+function next() { clearTimeout(timer); if (gps.mode === 'spar') timer = setTimeout(burst, Math.max(5, gps.every) * 1000); }
 export const reschedule = () => { if (gps.mode === 'spar' && !busy && timer) next(); };
 export function stop() {
   gen++; clearTimeout(timer); timer = null; busy = false;

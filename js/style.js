@@ -84,7 +84,7 @@ export function buildStyle() {
   };
 }
 // Welche Ebenen gehören zu welcher Karte? Nicht sichtbare Quellen laden nichts.
-export function showBase(map, base, slope, useVector) {
+export function showBase(map, base, slope, useVector, dark) {
   const vis = id => {
     if (id === 'bg' || id.startsWith('u-')) return true;
     if (id === 'slope') return slope;
@@ -93,5 +93,23 @@ export function showBase(map, base, slope, useVector) {
     return base === 'topo' || (base === 'karte' && useVector);
   };
   for (const l of map.getStyle().layers) { const v = vis(l.id) ? 'visible' : 'none'; if ((map.getLayoutProperty(l.id, 'visibility') || 'visible') !== v) map.setLayoutProperty(l.id, 'visibility', v); }
-  map.setPaintProperty('bg', 'background-color', base === 'ohne' ? '#F7F8F8' : '#F2EFE9');
+  map.setPaintProperty('bg', 'background-color', dark ? '#000000' : base === 'ohne' ? '#F7F8F8' : '#F2EFE9');
+}
+
+// Dunkle Karte: echtes Schwarz als Grund, denn schwarze OLED-Pixel sind aus
+const L = '#C3CCD2', DARK = {
+  'v-lc-farm': { 'fill-color': '#0D0E06' }, 'v-lc-grass': { 'fill-color': '#081006' }, 'v-lc-wood': { 'fill-color': '#0A1C0C' }, 'v-lc-wet': { 'fill-color': '#07140F' }, 'v-lc-rock': { 'fill-color': '#0C0B0A' }, 'v-lc-sand': { 'fill-color': '#12100A' },
+  'v-lu': { 'fill-color': '#121314' }, 'v-lc-ice': { 'fill-color': '#0A1A21' }, 'v-lc-ice-l': { 'line-color': '#3F8299' }, 'v-water': { 'fill-color': '#0A2C3C' }, 'v-ww': { 'line-color': '#2F7C99' }, 'v-bnd': { 'line-color': '#B06AB0' }, 'v-bld': { 'fill-color': '#26282A', 'fill-outline-color': '#3C4043' },
+  'topo-hill': { 'hillshade-shadow-color': '#000000', 'hillshade-highlight-color': '#4C5358', 'hillshade-accent-color': '#000000' }, 'topo-cont': { 'line-color': '#B07A4A' }, 'topo-clab': { 'text-color': '#D9A877', 'text-halo-color': '#000' },
+  'v-path': { 'line-color': '#FF9B62' }, 'v-track': { 'line-color': '#C79A5C' }, 'v-rail': { 'line-color': '#8A8F93' }, 'v-lift': { 'line-color': '#AEB5BA' },
+  'u-line-c': { 'line-color': '#000' }, 'u-stage-c': { 'line-color': '#000' }, 'u-stage-n': { 'text-halo-color': '#000' }, 'u-rec': { 'line-color': '#6BA8FF' }, 'u-acc': { 'fill-color': '#6BA8FF', 'fill-opacity': .2, 'fill-outline-color': '#6BA8FF' }, 'u-point': { 'text-color': '#F1F4F6', 'text-halo-color': '#000' }, 'u-area': { 'fill-opacity': .2 },
+  'u-box': { 'line-color': '#6BA8FF' }, 'u-draft-f': { 'fill-color': '#6BA8FF', 'fill-opacity': .22 }, 'u-draft': { 'line-color': '#6BA8FF' },
+};
+for (const [k, c] of [['minor', '#5B646B'], ['tert', '#6B757C'], ['sec', '#8B8D55'], ['prim', '#A67B45'], ['trunk', '#A9654E'], ['mway', '#A8566A']]) { DARK[`v-${k}`] = { 'line-color': c }; DARK[`v-${k}-c`] = { 'line-color': '#000' }; }
+for (const [k, c] of [['ww-n', '#7FC0D8'], ['water-n', '#7FC0D8'], ['road-n', L], ['road-r', '#D8C3A4'], ['poi', '#E0B36A'], ['peak', '#E8B88A'], ['place-s', L], ['place-t', '#F1F4F6'], ['place-c', '#D6A9D6']]) DARK[`v-${k}`] = { 'text-color': c, 'text-halo-color': '#000' };
+let light, now = false;
+export function paintMap(map, dark) {
+  if (dark === now) return; now = dark;
+  light ||= Object.fromEntries(buildStyle().layers.map(l => [l.id, l.paint || {}]));
+  for (const [id, p] of Object.entries(DARK)) for (const k of Object.keys(p)) map.setPaintProperty(id, k, dark ? p[k] : light[id][k]);
 }
