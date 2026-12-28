@@ -5,7 +5,7 @@ import { net, online, setupProtocols, addHeights, elevation, plan, download, are
 import { buildStyle, showBase, paintMap } from './style.js';
 import { gps, start as gpsStart, stop as gpsStop, once as gpsOnce, reschedule } from './gps.js';
 import { parseGpx, toGpx } from './gpx.js';
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const $ = s => document.querySelector(s);
 const COLORS = ['#A3007D', '#0A5FD0', '#1D7A3E', '#C65102', '#5B3FA6', '#14212B'], COLORS_D = ['#FF6BDD', '#6BA8FF', '#5FD08A', '#FF9A4D', '#B79CFF', '#E3E9ED'];
 
@@ -74,7 +74,7 @@ const FRAMELESS = ['korridor', 'rahmen'];
 const ringOf = i => i.kind === 'circle' ? [G.circle(i.coords[0], i.radius)] : [G.closed(i.coords), ...(i.holes || []).map(G.closed)];
 const xy = c => c.map(p => [p[0], p[1]]);
 function drawItems() {
-  const a = [], l = [], p = []; S.icon = {};
+  const a = [], l = [], p = []; S.icon = {}; edges = null;
   const mark = (i, c, pr) => { S.icon[i.id] = xy([c])[0]; p.push(ft({ type: 'Point', coordinates: S.icon[i.id] }, pr)); };
   for (const i of S.items) {
     if (!visible(i) || i.id === S.draft?.edit) continue;
@@ -172,7 +172,7 @@ function progress() {
   const cum = S.nav.cum; let q = null;
   // Bei Hin- und Rückweg auf derselben Spur in der Nähe des letzten Stands suchen
   if (S.nav.at != null) { let a = 0, b = c.length - 1; while (a < b && cum[a + 1] < S.nav.at - 150) a++; while (b > a && cum[b - 1] > S.nav.at + 1500) b--; q = G.nearestOnLine(gps.fix.p, c, a, b); if (q.d > 80) q = null; }
-  if (!q) { q = G.nearestOnLine(gps.fix.p, c); if (S.nav.at == null) { for (let i = 0; i < c.length - 1; i++) { const k = G.nearestOnLine(gps.fix.p, c, i, i + 1); if (k.d < Math.max(30, q.d + 15)) { q = k; break; } } } }
+  if (!q) { q = G.nearestOnLine(gps.fix.p, c); if (S.nav.at == null) { for (let i = 0; i < c.length - 1; i++) { const k = G.nearestOnLine(gps.fix.p, c, i, i + 1); if (k.d < Math.max(30, q.d + 15)) { q = G.nearestOnLine(gps.fix.p, c, i, Math.min(i + 5, c.length - 1)); break; } } } }
   const along = cum[q.i] + (cum[q.i + 1] - cum[q.i]) * q.t; if (q.d < 80) S.nav.at = along;
   const rest = [q.pt, ...c.slice(q.i + 1)], left = cum.at(-1) - along, cl = G.climb(rest);
   return { d: q.d, left, climb: cl, min: G.hikeTime(left, cl, S.set.pace), pt: q.pt };
@@ -180,18 +180,19 @@ function progress() {
 function paintDock() {
   if (S.draft) return;
   const f = gps.fix, n = stageOf(), p = progress(), cell = (v, l) => h('div', {}, h('b', {}, v), h('i', {}, l)), parts = [];
+  const corCell = () => { const c = S.toEdge; return h('div', { cls: c && !c.in ? 'out' : '' }, h('b', {}, c ? G.fmtM(c.d) : '–'), h('i', {}, c && !c.in ? 'außerhalb' : 'Korridorrand')); };
   if (n) {
     parts.push(h('div', { cls: 'stagebar' }, h('i', { cls: 'swatch', style: `background:${stageColor(n.t, n.i)}` }), h('span', {}, n.s.name), h('button', { cls: 'ib', 'aria-label': 'Führung beenden', on: { click: () => { S.nav = null; saveNav(); drawTours(); check(); paintDock(); } } }, ic('close', 22))));
     parts.push(h('button', { cls: 'inst', on: { click: () => stageSheet(n.t.id, n.s.id) } },
-      cell(p ? G.fmtM(p.left) : '–', p?.climb ? `noch, ${Math.round(p.climb.up)} m auf` : 'noch'),
-      cell(p ? clock(new Date(Date.now() + p.min * 60000)) : '–', p ? `Ankunft, ${G.fmtMin(p.min)}` : 'Ankunft'),
-      cell(p ? G.fmtM(p.d) : '–', p && p.d > 40 ? `zur Route, ${compass(G.bearing(f.p, p.pt))}` : 'neben der Route')));
+      cell(p ? G.fmtM(p.left) : '–', p?.climb ? `noch, ↑${Math.round(p.climb.up)} m` : 'noch'),
+      cell(p ? clock(new Date(Date.now() + p.min * 60000)) : '–', p ? `da in ${G.fmtMin(p.min)}` : 'Ankunft'),
+      cell(p ? G.fmtM(p.d) : '–', p && p.d > 40 ? `Route ${compass(G.bearing(f.p, p.pt))}` : 'zur Route'), corCell()));
   } else {
     parts.push(h('button', { cls: 'coord', on: { click: posSheet }, 'aria-label': 'Position' }, h('span', {}, f ? coord(f.p) : 'Noch keine Position'), h('span', {}, f ? clock(new Date(f.t)) : '')));
     const nr = S.near;
     parts.push(h('button', { cls: 'inst', on: { click: () => gpsSheet() } },
       cell(f?.alt != null ? `${Math.round(f.alt)} m` : '–', f?.altAcc ? `Höhe ±${Math.round(f.altAcc)} m` : 'Höhe'),
-      cell(f?.speed != null ? `${(f.speed * 3.6).toFixed(1).replace('.', ',')}` : '–', 'km/h'),
+      cell(S.toRoute ? G.fmtM(S.toRoute.d) : '–', S.toRoute?.alt ? 'z. Alternative' : 'zur Route'), corCell(),
       cell(nr && nr.d < 20000 ? (nr.d <= 0 ? 'darin' : G.fmtM(nr.d)) : '–', nr && nr.d < 20000 ? nr.it.name : 'nächste Gefahr')));
   }
   const nb = (i, l, fn, on) => h('button', { cls: on ? 'on' : '', on: { click: fn } }, ic(i, 25), l);
@@ -212,7 +213,34 @@ function posDraw() {
 function check() {
   const f = gps.fix; if (!f) return; S.near = null;
   for (const it of S.items) if (visible(it) && typeOf(it.type).hazard) { const d = G.distTo(f.p, it); if (!S.near || d < S.near.d) S.near = { d, it }; }
+  S.toRoute = toRoute(f.p); S.toEdge = toEdge(f.p);
   drawDist();
+}
+// Abstand zur nächsten Route. Eine Alternativroute zählt nur, wenn sie deutlich näher liegt.
+function toRoute(p) {
+  let m = Infinity, a = Infinity;
+  for (const t of S.tours) if (t.visible !== false) for (const s of t.stages) if (s.coords.length > 1) m = Math.min(m, G.nearestOnLine(p, s.coords).d);
+  for (const i of S.items) if (i.type === 'alternative' && i.kind === 'line' && visible(i)) a = Math.min(a, G.nearestOnLine(p, i.coords).d);
+  const alt = a < m - 5, d = alt ? a : m; return d < 1e5 ? { d, alt } : null;
+}
+// Abstand zum Rand der Korridore. Aneinander grenzende Korridore gelten als ein Gebiet, gemeinsame Kanten zählen nicht.
+let edges = null;
+function toEdge(p) {
+  const tid = stageOf()?.t.id, cor = S.items.filter(i => i.type === 'korridor' && i.kind === 'area' && visible(i) && (!tid || !i.tour || i.tour === tid)); if (!cor.length) return null;
+  const key = cor.map(i => i.id).join();
+  if (edges?.key !== key) {
+    const seg = [];
+    for (const c of cor) for (const ring of [c.coords, ...(c.holes || [])]) {
+      const r = G.closed(ring);
+      for (let i = 1; i < r.length; i++) {
+        const a = r[i - 1], b = r[i], n = Math.max(1, Math.ceil(G.dist(a, b) / 20)), at = q => [a[0] + (b[0] - a[0]) * q / n, a[1] + (b[1] - a[1]) * q / n];
+        for (let q = 0; q < n; q++) if (!cor.some(o => o !== c && G.distTo(at(q + .5), o) < 3)) seg.push([at(q), at(q + 1)]);
+      }
+    }
+    edges = { key, seg };
+  }
+  let d = Infinity; for (const s of edges.seg) d = Math.min(d, G.nearestOnLine(p, s).d);
+  return d < 1e5 ? { d, in: cor.some(c => G.distTo(p, c) <= 0) } : null;
 }
 gps.onfix = f => {
   if (S.rec) { const l = S.rec.coords.at(-1); if (f.acc <= 40 && (!l || G.dist(l, f.p) > Math.max(8, f.acc / 2))) { S.rec.coords.push([+f.p[0].toFixed(6), +f.p[1].toFixed(6), ...(f.alt != null ? [Math.round(f.alt)] : [])]); db.put('kv', S.rec, 'rec'); drawRec(); } }

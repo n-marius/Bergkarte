@@ -26,7 +26,7 @@ In der Kartenansicht lassen sich zwei Ebenen einschalten. Sie liegen als Dateien
 ## Grenzen
 
 - iOS hält Web-Apps an, sobald das iPhone gesperrt oder die App gewechselt wird. Ortung und Aufzeichnung laufen nur im Vordergrund.
-- Die App zeigt den Abstand zu eingetragenen Gefahren an, warnt aber nicht.
+- Die App zeigt den Abstand zu Gefahren, Route und Korridorrand an, warnt aber nicht.
 - Die Hangneigung stammt aus groben Höhendaten und ersetzt keine Beurteilung im Gelände.
 
 ## Datenquellen
