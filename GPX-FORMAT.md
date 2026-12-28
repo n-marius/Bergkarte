@@ -68,5 +68,5 @@ Die Koordinaten sind erfunden.
 2. Alle Umrisse geschlossen, Aussparungen vollständig innen.
 3. Jeder Tag beginnt dort, wo der vorige endet.
 4. Kleinsten Abstand der Route zu jeder Gefahr berechnen und mit `bk:warn` vergleichen.
-5. Anteil der Route im Korridor berechnen. Er muss 100 % sein.
+5. Anteil der Route im Korridor berechnen. Er muss 100 % sein. Fehlt etwas, die Stelle nennen und den Korridor nicht ohne Geländeprüfung erweitern.
 6. Dem Nutzer eine kurze Liste schicken: Länge je Tag, Anzahl der Punkte, Linien und Flächen, dazu je Gefahr Warnabstand und kleinster Abstand der Route.
