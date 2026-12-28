@@ -19,6 +19,7 @@ export function guess(name, sym = '') {
 }
 const AREA = /grenze|korridor|lagerbereich|lagerfläche|zone|fläche|sperr|gebiet|\barea\b/i;
 const kids = (e, n) => [...e.getElementsByTagNameNS('*', n)], txt = (e, n) => [...e.children].find(c => c.localName === n)?.textContent?.trim() || '';
+const warnOf = (e, d) => { const t = kids(e, 'warn')[0]?.textContent.trim(); return t && isFinite(+t) && +t >= 0 ? +t : d; };
 const pts = l => l.map(p => { const o = [+p.getAttribute('lon'), +p.getAttribute('lat')], e = txt(p, 'ele'); if (e !== '' && isFinite(+e)) o.push(+e); return o; }).filter(p => isFinite(p[0]) && isFinite(p[1]) && Math.abs(p[1]) <= 90 && Math.abs(p[0]) <= 180);
 export function parseGpx(text) {
   const d = new DOMParser().parseFromString(text, 'application/xml');
@@ -31,6 +32,7 @@ export function parseGpx(text) {
     const it = { id: uid(), kind: 'point', type, name: name.replace(/^!/, ''), note, coords: [c], warn: typeOf(type).warn };
     if (rad || (m && ['wechte', 'sperr', 'gefahr', 'lager', 'absturz', 'lawine', 'spalte', 'see'].includes(type))) { it.kind = 'circle'; it.radius = rad || +m[2]; if (m) it.name = m[1].replace(/^!/, ''); if (!ext && it.warn) it.warn = 50; }
     else if (!ext && name.startsWith('!') && type === 'see') it.warn = 250;
+    it.warn = typeOf(type).hazard ? warnOf(w, it.warn) : 0;
     const s = name.match(/^!(SCHL\S*)\s*(\d+)$/i);
     if (s) (edges[s[1]] ||= []).push([+s[2], it]);
     out.push({ as: 'item', item: it });
@@ -46,12 +48,12 @@ export function parseGpx(text) {
   }
   const areas = [];
   for (const t of [...kids(d, 'trk'), ...kids(d, 'rte')]) {
-    const name = txt(t, 'name') || 'Route', ext = kids(t, 'typ')[0]?.textContent, form = kids(t, 'form')[0]?.textContent, segs = t.localName === 'rte' ? [kids(t, 'rtept')] : kids(t, 'trkseg').map(s => kids(s, 'trkpt'));
+    const name = txt(t, 'name') || 'Route', ext = kids(t, 'typ')[0]?.textContent, form = kids(t, 'form')[0]?.textContent, note = txt(t, 'desc'), segs = t.localName === 'rte' ? [kids(t, 'rtept')] : kids(t, 'trkseg').map(s => kids(s, 'trkpt'));
     if (form === 'area' || (!form && AREA.test(name))) {
-      segs.map(pts).forEach((c, i) => { if (c.length > 2) areas.push({ name: name.replace(/^GRENZE\s+/i, ''), type: TYPE[ext] ? ext : guess(name), coords: c, hole: form === 'area' && i > 0, warn: +(kids(t, 'warn')[0]?.textContent || NaN) }); });
+      segs.map(pts).forEach((c, i) => { if (c.length > 2) areas.push({ name: name.replace(/^GRENZE\s+/i, ''), type: TYPE[ext] ? ext : guess(name), coords: c, note, warn: warnOf(t, NaN) }); });
     } else {
       const c = segs.flatMap(pts); if (c.length < 2) continue;
-      if (form === 'line' || form === 'track') out.push({ as: 'item', item: { id: uid(), kind: form, type: TYPE[ext] ? ext : 'weg', name, note: '', coords: c, warn: typeOf(ext).warn } });
+      if (form === 'line' || form === 'track') out.push({ as: 'item', item: { id: uid(), kind: form, type: TYPE[ext] ? ext : 'weg', name, note, coords: c, warn: typeOf(ext).hazard ? warnOf(t, typeOf(ext).warn) : 0 } });
       else out.push({ as: 'stage', stage: { id: uid(), name, coords: c } });
     }
   }
@@ -61,7 +63,7 @@ export function parseGpx(text) {
     const p = areas.find(b => b !== a && b.type === a.type && b.coords.length > 2 && a.coords.every(q => inRing(q, b.coords)));
     if (p) { (p.holes ||= []).push(a.coords); holes++; } else top.push(a);
   }
-  for (const a of top) out.push({ as: 'item', item: { id: uid(), kind: 'area', type: a.type, name: a.name, note: '', coords: a.coords, ...(a.holes ? { holes: a.holes } : {}), warn: isFinite(a.warn) ? a.warn : typeOf(a.type).warn } });
+  for (const a of top) out.push({ as: 'item', item: { id: uid(), kind: 'area', type: a.type, name: a.name, note: a.note, coords: a.coords, ...(a.holes ? { holes: a.holes } : {}), warn: isFinite(a.warn) ? a.warn : typeOf(a.type).warn } });
   if (holes) notes.push(`${holes} Aussparung${holes > 1 ? 'en' : ''} übernommen`);
   const meta = kids(d, 'metadata')[0];
   return { name: meta ? txt(meta, 'name') : '', list: out, notes };
@@ -70,9 +72,9 @@ const X = s => String(s ?? '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt
 const P = (n, p) => `<${n} lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}">${p[2] != null ? `<ele>${Math.round(p[2] * 10) / 10}</ele>` : ''}`;
 export function toGpx(name, stages, items) {
   const o = [`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Bergkarte" xmlns="http://www.topografix.com/GPX/1/1" xmlns:bk="https://github.com/n-marius/Bergkarte">\n<metadata><name>${X(name)}</name></metadata>`];
-  for (const i of items.filter(i => i.kind === 'point' || i.kind === 'circle')) o.push(`${P('wpt', i.coords[0])}<name>${X(i.name)}</name>${i.note ? `<desc>${X(i.note)}</desc>` : ''}<sym>${X(typeOf(i.type).name)}</sym><extensions><bk:typ>${i.type}</bk:typ>${i.kind === 'circle' ? `<bk:radius>${i.radius}</bk:radius>` : ''}</extensions></wpt>`);
+  for (const i of items.filter(i => i.kind === 'point' || i.kind === 'circle')) o.push(`${P('wpt', i.coords[0])}<name>${X(i.name)}</name>${i.note ? `<desc>${X(i.note)}</desc>` : ''}<sym>${X(typeOf(i.type).name)}</sym><extensions><bk:typ>${i.type}</bk:typ>${i.kind === 'circle' ? `<bk:radius>${i.radius}</bk:radius>` : ''}<bk:warn>${i.warn || 0}</bk:warn></extensions></wpt>`);
   const seg = c => `<trkseg>${c.map(p => P('trkpt', p) + '</trkpt>').join('')}</trkseg>`;
   for (const s of stages) o.push(`<trk><name>${X(s.name)}</name>${seg(s.coords)}</trk>`);
-  for (const i of items.filter(i => ['line', 'area', 'track'].includes(i.kind))) o.push(`<trk><name>${X(i.name)}</name><extensions><bk:typ>${i.type}</bk:typ><bk:form>${i.kind}</bk:form>${i.warn ? `<bk:warn>${i.warn}</bk:warn>` : ''}</extensions>${[i.coords, ...(i.holes || [])].map(seg).join('')}</trk>`);
+  for (const i of items.filter(i => ['line', 'area', 'track'].includes(i.kind))) o.push(`<trk><name>${X(i.name)}</name>${i.note ? `<desc>${X(i.note)}</desc>` : ''}<extensions><bk:typ>${i.type}</bk:typ><bk:form>${i.kind}</bk:form><bk:warn>${i.warn || 0}</bk:warn></extensions>${[i.coords, ...(i.holes || [])].map(seg).join('')}</trk>`);
   return o.join('\n') + '\n</gpx>\n';
 }

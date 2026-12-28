@@ -12,6 +12,10 @@ Nach jeder Änderung an den Dateien `python3 build-sw.py` ausführen, sonst blei
 
 Seite in Safari öffnen, Teilen-Taste, „Zum Home-Bildschirm“. Danach nur noch über das Symbol öffnen, denn Safari und die installierte App haben getrennte Speicher.
 
+## Touren aus anderen Quellen
+
+[GPX-FORMAT.md](GPX-FORMAT.md) beschreibt, wie Gefahren, Flächen und Tagesabschnitte in einer GPX-Datei stehen müssen.
+
 ## Grenzen
 
 - iOS hält Web-Apps an, sobald das iPhone gesperrt oder die App gewechselt wird. Warnmodus und Aufzeichnung laufen nur im Vordergrund.

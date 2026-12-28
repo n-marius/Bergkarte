@@ -6,7 +6,7 @@ import { buildStyle, showBase } from './style.js';
 import { gps, start as gpsStart, stop as gpsStop, once as gpsOnce, reschedule } from './gps.js';
 import { warn, evaluate, interval, signal, tone, unlockAudio, resetWarn } from './warn.js';
 import { parseGpx, toGpx } from './gpx.js';
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const $ = s => document.querySelector(s);
 const COLORS = ['#A3007D', '#0A5FD0', '#1D7A3E', '#C65102', '#5B3FA6', '#14212B'];
 
