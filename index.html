@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Bergkarte</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="description" content="Offline-Karte mit GPS, Gefahrenstellen und Tourenplanung">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bergkarte">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map" aria-label="Karte"></div>
+<div id="cross" hidden aria-hidden="true"></div>
+<header id="top"></header>
+<div id="tools"></div>
+<div id="scale" aria-hidden="true"></div>
+<div id="attr"></div>
+<section id="dock"></section>
+<div id="sheet" role="dialog" hidden></div>
+<div id="toast" role="status" hidden></div>
+<div id="pocket" hidden></div>
+<input id="file" type="file" hidden>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/maplibre-contour.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
