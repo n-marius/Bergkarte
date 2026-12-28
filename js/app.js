@@ -5,13 +5,13 @@ import { net, online, setupProtocols, addHeights, elevation, plan, download, are
 import { buildStyle, showBase, paintMap } from './style.js';
 import { gps, start as gpsStart, stop as gpsStop, once as gpsOnce, reschedule } from './gps.js';
 import { parseGpx, toGpx } from './gpx.js';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const $ = s => document.querySelector(s);
 const COLORS = ['#A3007D', '#0A5FD0', '#1D7A3E', '#C65102', '#5B3FA6', '#14212B'], COLORS_D = ['#FF6BDD', '#6BA8FF', '#5FD08A', '#FF9A4D', '#B79CFF', '#E3E9ED'];
 
 // ---------- Zustand ----------
 const S = {
-  set: { offline: false, base: 'karte', slope: false, gps: 'spar', every: 30, theme: 'auto', pace: 1, sharp: false },
+  set: { offline: false, base: 'karte', slope: false, gps: 'spar', every: 30, theme: 'auto', pace: 1, sharp: false, dist: true, netz: false, drohnen: false },
   items: [], tours: [], areas: [], nav: null, follow: true, compass: false, heading: null, rec: null, draft: null, wake: null, near: null,
 };
 const saveSet = () => db.put('kv', S.set, 'set');
@@ -70,18 +70,28 @@ const ready = new Promise(ok => map.once('style.load', ok));
 const posEl = h('div', { cls: 'pos', 'aria-label': 'Eigene Position' }, h('i')), posM = new maplibregl.Marker({ element: posEl });
 const fc = f => ({ type: 'FeatureCollection', features: f }), ft = (geometry, properties = {}) => ({ type: 'Feature', geometry, properties });
 const setSrc = (n, f) => map.getSource(n)?.setData(fc(f));
+const FRAMELESS = ['korridor', 'rahmen'];
 const ringOf = i => i.kind === 'circle' ? [G.circle(i.coords[0], i.radius)] : [G.closed(i.coords), ...(i.holes || []).map(G.closed)];
 const xy = c => c.map(p => [p[0], p[1]]);
 function drawItems() {
-  const a = [], l = [], p = [];
+  const a = [], l = [], p = []; S.icon = {};
+  const mark = (i, c, pr) => { S.icon[i.id] = xy([c])[0]; p.push(ft({ type: 'Point', coordinates: S.icon[i.id] }, pr)); };
   for (const i of S.items) {
     if (!visible(i) || i.id === S.draft?.edit) continue;
     const t = typeOf(i.type), pr = { id: i.id, name: i.name, type: t.id, color: glow(t.color), hz: t.hazard ? 1 : 0 };
-    if (i.kind === 'area' || i.kind === 'circle') { a.push(ft({ type: 'Polygon', coordinates: ringOf(i).map(xy) }, pr)); if (t.id !== 'korridor') p.push(ft({ type: 'Point', coordinates: i.kind === 'circle' ? i.coords[0] : center(i.coords) }, pr)); }
-    else if (i.kind === 'line' || i.kind === 'track') { l.push(ft({ type: 'LineString', coordinates: xy(i.coords) }, i.kind === 'track' ? { ...pr, color: glow('#0A5FD0') } : pr)); if (i.kind === 'line') p.push(ft({ type: 'Point', coordinates: i.coords[i.coords.length >> 1] }, pr)); }
-    else p.push(ft({ type: 'Point', coordinates: i.coords[0] }, pr));
+    if (i.kind === 'area' || i.kind === 'circle') { a.push(ft({ type: 'Polygon', coordinates: ringOf(i).map(xy) }, pr)); if (!FRAMELESS.includes(t.id)) mark(i, i.kind === 'circle' ? i.coords[0] : center(i.coords), pr); }
+    else if (i.kind === 'line' || i.kind === 'track') { l.push(ft({ type: 'LineString', coordinates: xy(i.coords) }, i.kind === 'track' ? { ...pr, color: glow('#0A5FD0') } : { ...pr, solid: t.hazard ? 1 : 0 })); if (i.kind === 'line' && t.id !== 'alternative') mark(i, i.coords[i.coords.length >> 1], pr); }
+    else mark(i, i.coords[0], pr);
   }
-  setSrc('areas', a); setSrc('lines', l); setSrc('points', p);
+  setSrc('areas', a); setSrc('lines', l); setSrc('points', p); distKey = null; drawDist();
+}
+// Abstand der letzten Messung, klein am Symbol jeder Gefahr. Veraltete Messung: keine Zahl.
+let distKey = null;
+function drawDist() {
+  const f = gps.fix, on = S.set.dist && f && !stale() && S.icon, l = [];
+  if (on) for (const it of S.items) if (visible(it) && S.icon[it.id] && typeOf(it.type).hazard) { const d = G.distTo(f.p, it); if (d < 50000) l.push([it.id, d <= 0 ? 'darin' : G.fmtM(d), Math.max(0, d)]); }
+  const k = l.map(x => x[0] + x[1]).join(); if (k === distKey) return; distKey = k;
+  setSrc('dist', l.map(([id, t, d]) => ft({ type: 'Point', coordinates: S.icon[id] }, { t, d })));
 }
 function center(c) { const [[a, b], [d, e]] = G.bounds(c), m = [(a + d) / 2, (b + e) / 2]; return G.inRing(m, c) ? m : G.nearestOnLine(m, c).pt.slice(0, 2); }
 function drawTours() {
@@ -95,9 +105,19 @@ function setBox(b) { setSrc('box', b ? [ft({ type: 'Polygon', coordinates: [[b[0
 function fit(c) { if (!c.length) return; setFollow(false); map.fitBounds(G.bounds(c), { padding: { top: 90, bottom: ($('#sheet').hidden ? $('#dock').offsetHeight : Math.min(innerHeight * .45, $('#sheet').offsetHeight)) + 40, left: 40, right: 70 }, maxZoom: 16, animate: false }); }
 function applyBase() {
   const dark = isDark(), vec = !online() || dark;
-  paintMap(map, dark); showBase(map, S.set.base, S.set.slope && S.set.base !== 'ohne', vec, dark);
+  paintMap(map, dark); showBase(map, S.set.base, S.set.slope && S.set.base !== 'ohne', vec, dark, S.set); loadExtra();
   const osm = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
   $('#attr').innerHTML = S.set.base === 'ohne' ? '' : S.set.base === 'karte' && !vec && !S.set.slope ? osm : `${osm}${S.set.base === 'karte' && !vec ? '' : ' © OpenMapTiles OpenFreeMap'}${S.set.base === 'topo' || S.set.slope ? ' · Höhen: Terrain Tiles' : ''}`;
+  for (const [k, t] of [['netz', 'Fjarskiptastofa'], ['drohnen', 'Samgöngustofa, Náttúruverndarstofnun']]) if (S.set[k]) $('#attr').innerHTML += ($('#attr').innerHTML ? ' · ' : '') + t;
+  $('#scale').style.marginBottom = Math.max(0, $('#attr').offsetHeight - 18) + 'px';
+}
+// Zusatzebenen liegen als Dateien in der App, geladen wird erst beim Einschalten
+const extra = {};
+async function loadExtra() {
+  for (const k of ['netz', 'drohnen']) {
+    if (S.set[k] && !extra[k]) { extra[k] = true; try { const r = await fetch(`layers/${k}.json`); if (!r.ok) throw 0; map.getSource(k).setData(await r.json()); } catch { extra[k] = false; toast('Die Ebene konnte nicht geladen werden.'); } }
+    else if (!S.set[k] && extra[k]) { extra[k] = false; setSrc(k, []); }
+  }
 }
 let scaleT;
 function drawScale() { const c = map.getCenter(), m = 40075016.7 * Math.cos(c.lat * Math.PI / 180) / 512 / 2 ** map.getZoom(), max = m * 90, p = 10 ** Math.floor(Math.log10(max)), v = [5, 2, 1].map(k => k * p).find(k => k <= max); const e = $('#scale'); e.style.width = v / m + 'px'; e.textContent = v >= 1000 ? `${v / 1000} km` : `${v} m`; }
@@ -115,8 +135,9 @@ function follow() {
 map.on('click', e => {
   if (Date.now() - (S.lp || 0) < 1500) return;
   if (S.draft) return draftTap(e);
-  const ids = ['u-point', 'u-stage', 'u-line', 'u-area', 'u-area-h'], q = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
-  const pt = map.queryRenderedFeatures(q, { layers: ids.slice(0, 3) })[0] || map.queryRenderedFeatures(e.point, { layers: ids.slice(3) })[0];
+  const ids = ['u-point', 'u-stage', 'u-line', 'u-line-d', 'u-alt', 'u-frame', 'u-area', 'u-area-h'], q = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
+  const pt = map.queryRenderedFeatures(q, { layers: ids.slice(0, 6) })[0] || map.queryRenderedFeatures(e.point, { layers: ids.slice(6) })[0];
+  if (!pt && S.set.drohnen) { const z = map.queryRenderedFeatures(e.point, { layers: ['x-drohnen'] }); if (z.length) return zoneSheet(z.map(f => f.properties)); }
   if (!pt) { if (stack.length) close(); return; }
   if (pt.layer.id === 'u-stage') stageSheet(pt.properties.tour, pt.properties.id, true); else itemSheet(pt.properties.id, true);
 });
@@ -191,6 +212,7 @@ function posDraw() {
 function check() {
   const f = gps.fix; if (!f) return; S.near = null;
   for (const it of S.items) if (visible(it) && typeOf(it.type).hazard) { const d = G.distTo(f.p, it); if (!S.near || d < S.near.d) S.near = { d, it }; }
+  drawDist();
 }
 gps.onfix = f => {
   if (S.rec) { const l = S.rec.coords.at(-1); if (f.acc <= 40 && (!l || G.dist(l, f.p) > Math.max(8, f.acc / 2))) { S.rec.coords.push([+f.p[0].toFixed(6), +f.p[1].toFixed(6), ...(f.alt != null ? [Math.round(f.alt)] : [])]); db.put('kv', S.rec, 'rec'); drawRec(); } }
@@ -198,7 +220,7 @@ gps.onfix = f => {
 };
 gps.onstate = paintTop;
 const drawRec = () => setSrc('rec', S.rec?.coords.length > 1 ? [ft({ type: 'LineString', coordinates: xy(S.rec.coords) })] : []);
-setInterval(() => { if (document.hidden) return; paintTop(); if (gps.fix) posEl.classList.toggle('old', stale()); }, 15000);
+setInterval(() => { if (document.hidden) return; paintTop(); if (gps.fix) { posEl.classList.toggle('old', stale()); drawDist(); } }, 15000);
 function onHead(e) {
   const a = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null); if (a == null) return;
   const now = Date.now(); if (now - (onHead.t || 0) < 200) return; onHead.t = now;
@@ -237,9 +259,19 @@ function layerSheet() {
       b.append(row('Hangneigung ab 30°', 'Berechnet aus groben Höhendaten, kurze Steilstufen fehlen', sw(S.set.slope, v => { S.set.slope = v; saveSet(); applyBase(); refresh(); }, 'Hangneigung')));
       if (S.set.slope) b.append(h('div', { cls: 'leg', style: 'margin-top:10px' }, [['#F0C800', '30–35°'], ['#EB7800', '35–40°'], ['#CD1428', '40–45°'], ['#78288C', 'über 45°']].map(([c, t]) => h('span', {}, h('i', { style: `background:${c}` }), t))));
     }
+    const lay = k => sw(S.set[k], v => { S.set[k] = v; saveSet(); applyBase(); refresh(); }, k), leg = l => h('div', { cls: 'leg', style: 'margin-top:10px' }, l.map(([c, t]) => h('span', {}, h('i', { style: `background:${c}` }), t)));
+    b.append(row('Abstand zu Gefahren', 'Entfernung ab der letzten Messung, klein am Symbol', sw(S.set.dist, v => { S.set.dist = v; saveSet(); drawDist(); }, 'Abstand zu Gefahren')));
+    b.append(h('h3', {}, 'Nur für Island'), row('Kein Handyempfang', 'Berechnete 4G-Abdeckung aller Anbieter im Freien', lay('netz')));
+    if (S.set.netz) b.append(leg([[isDark() ? '#5A4D7C' : '#AD98B6', 'kein Netz'], [isDark() ? '#2B2540' : '#E0D8E3', 'nur lückenhaft']]), h('p', { cls: 'hint' }, 'Quelle: Fjarskiptastofa, abgerufen am 28.12.2026. Modellrechnung, im Gelände kann das Netz auch in freien Flächen fehlen. 2G und 3G sind in Island abgeschaltet. Notruf 112.'));
+    b.append(row('Drohnenzonen', 'Verbote, Beschränkungen, Schutzgebiete', lay('drohnen')));
+    if (S.set.drohnen) b.append(leg(isDark() ? [['#FF5C74', 'Verbot'], ['#FF9A4D', 'Bedingungen'], ['#5FD08A', 'Schutzgebiet']] : [['#C8102E', 'Verbot'], ['#C65102', 'Bedingungen'], ['#1D7A3E', 'Schutzgebiet']]), h('p', { cls: 'hint' }, 'Quelle: Samgöngustofa und Náttúruverndarstofnun, abgerufen am 28.12.2026. Nicht vollständig: Kontrollzonen der Flughäfen, NOTAMs und zeitweilige Sperrungen fehlen. Vor dem Flug ', h('a', { href: 'https://kort.gis.is/mapview/?app=dronar', target: '_blank', rel: 'noopener' }, 'amtliche Drohnenkarte'), ' prüfen. Tippen auf eine Zone zeigt Einzelheiten.'));
     b.append(row('Blickrichtung', 'Kompasspfeil an der Position, kostet etwas Strom', sw(S.compass, setCompass, 'Blickrichtung')),
       h('button', { cls: 'row plain', on: { click: () => offlineSheet() } }, h('span', { cls: 'grow' }, 'Karten für offline speichern'), ic('next')));
   }, { root: true });
+}
+function zoneSheet(z) {
+  const R = { v: 'Flugverbot. Ausnahmen nur mit Genehmigung der zuständigen Stelle.', b: 'Flug nur unter Bedingungen, in der Regel 150 m Abstand zur Anlage.', s: 'Schutzgebiet. Drohnen brauchen eine Genehmigung der Naturschutzbehörde.' }, seen = new Set();
+  sheet('Drohnenzone', b => { for (const p of z) { if (seen.has(p.n + p.k)) continue; seen.add(p.n + p.k); b.append(h('div', { cls: 'row' }, h('div', { cls: 'grow' }, h('strong', {}, p.n), h('small', {}, p.a), h('p', { style: 'margin:6px 0 0' }, R[p.k])))); } seen.clear(); }, { root: true });
 }
 function gpsSheet() {
   sheet('GPS', b => {
@@ -337,7 +369,7 @@ function itemForm(src, fresh) {
 function paintTypes(i, fn, area) {
   const d = h('div'); let g = '', grid;
   for (const t of TYPES) {
-    if (t.id === 'korridor' && !area) continue;
+    if (FRAMELESS.includes(t.id) && !area || t.id === 'alternative' && i.kind !== 'line') continue;
     if (t.group !== g) { g = t.group; d.append(h('h3', {}, g), grid = h('div', { cls: 'types' })); }
     grid.append(h('button', { cls: t.id === i.type ? 'on' : '', 'aria-pressed': t.id === i.type, on: { click: e => { for (const x of d.querySelectorAll('.types .on')) { x.className = ''; x.setAttribute('aria-pressed', 'false'); } e.currentTarget.className = 'on'; e.currentTarget.setAttribute('aria-pressed', 'true'); fn(t.id); } } }, ty(t.id, 32), t.name));
   }
@@ -351,7 +383,7 @@ function itemSheet(id, root) {
     b.append(h('div', { cls: 'row', style: 'border:0' }, ty(i.type, 40), h('div', { cls: 'grow' }, h('strong', { style: 'font-size:19px' }, i.name), h('small', {}, i.kind === 'track' ? 'Aufzeichnung' : t.name))), i.note && h('p', { style: 'white-space:pre-wrap' }, i.note), h('p', { cls: 'hint' }, info.join('. ')));
     if (i.kind === 'point' || i.kind === 'circle') b.append(h('p', { style: 'font-variant-numeric:tabular-nums' }, coord(i.coords[0])));
     b.append(h('div', { cls: 'btns' }, btn('Auf der Karte', () => { close(); i.kind === 'point' ? (setFollow(false), map.jumpTo({ center: i.coords[0].slice(0, 2), zoom: Math.max(14, map.getZoom()) })) : fit(i.kind === 'circle' ? G.circle(i.coords[0], i.radius) : i.coords); }), btn('Bearbeiten', () => itemForm(i))),
-      h('div', { cls: 'btns' }, i.kind === 'track' ? btn('Als Route übernehmen', () => { const nt = { id: db.uid(), name: i.name, color: COLORS[S.tours.length % COLORS.length], stages: [{ id: db.uid(), name: i.name, coords: i.coords }] }; S.tours.push(nt); saveTour(nt); tourSheet(nt.id); }) : btn(i.kind === 'point' || i.kind === 'circle' ? 'Verschieben' : 'Punkte ändern', () => { if (i.coords.length > 400) return toast('Zu viele Punkte zum Bearbeiten von Hand.'); if (i.kind === 'point' || i.kind === 'circle') map.jumpTo({ center: i.coords[0].slice(0, 2) }); else fit(i.coords); startDraft(i.kind, { edit: i.id, coords: i.coords, radius: i.radius }); }), btn(i.visible === false ? 'Einblenden' : 'Ausblenden', async () => { i.visible = i.visible === false; await db.put('items', i); redraw(); check(); refresh(); })),
+      h('div', { cls: 'btns' }, i.kind === 'track' || i.type === 'alternative' ? btn('Als Route übernehmen', () => { const nt = { id: db.uid(), name: i.name, color: COLORS[S.tours.length % COLORS.length], stages: [{ id: db.uid(), name: i.name, coords: i.coords }] }; S.tours.push(nt); saveTour(nt); tourSheet(nt.id); }) : btn(i.kind === 'point' || i.kind === 'circle' ? 'Verschieben' : 'Punkte ändern', () => { if (i.coords.length > 400) return toast('Zu viele Punkte zum Bearbeiten von Hand.'); if (i.kind === 'point' || i.kind === 'circle') map.jumpTo({ center: i.coords[0].slice(0, 2) }); else fit(i.coords); startDraft(i.kind, { edit: i.id, coords: i.coords, radius: i.radius }); }), btn(i.visible === false ? 'Einblenden' : 'Ausblenden', async () => { i.visible = i.visible === false; await db.put('items', i); redraw(); check(); refresh(); })),
       h('div', { cls: 'btns' }, btn('Als GPX senden', () => share(`${i.name}.gpx`, toGpx(i.name, [], [i]))), delBtn('Löschen', async () => { S.items = S.items.filter(x => x !== i); await db.del('items', i.id); redraw(); check(); stack.length > 1 ? back() : close(); })));
   }, { root });
 }

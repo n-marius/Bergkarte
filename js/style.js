@@ -11,8 +11,8 @@ const road = (id, classes, color, cas, w, min) => [
   V(id + '-c', 'line', 'transportation', cls(...classes), { 'line-color': cas, 'line-width': lin(...w.map((v, i) => i % 2 ? v + 1.6 : v)) }, { 'line-join': 'round', 'line-cap': 'round' }, { minzoom: min }),
   V(id, 'line', 'transportation', cls(...classes), { 'line-color': color, 'line-width': lin(...w) }, { 'line-join': 'round', 'line-cap': 'round' }, { minzoom: min }),
 ];
-export const SRC = { osm: ['osm'], vec: ['v-', 'bg'], topo: ['topo-'], slope: ['slope'] };
 
+const XC = ['match', ['get', 'k'], 'v', '#C8102E', 'b', '#C65102', '#1D7A3E'], XD = ['match', ['get', 'k'], 'v', '#FF5C74', 'b', '#FF9A4D', '#5FD08A'];
 export function buildStyle() {
   const E = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
   return {
@@ -23,7 +23,7 @@ export function buildStyle() {
       hill: { type: 'raster-dem', tiles: ['bk://dem/{z}/{x}/{y}'], tileSize: 256, maxzoom: DEM_MAX, encoding: 'terrarium' },
       cont: { type: 'vector', maxzoom: 15, tiles: [dem.contourProtocolUrl({ overzoom: 1, thresholds: { 11: [100, 500], 12: [50, 200], 13: [20, 100] }, elevationKey: 'ele', levelKey: 'level', contourLayer: 'c' })] },
       slope: { type: 'raster', tiles: ['bk://slope/{z}/{x}/{y}'], tileSize: 256, minzoom: 10, maxzoom: DEM_MAX },
-      areas: E, lines: E, stages: E, points: E, acc: E, rec: E, draft: E, box: E,
+      areas: E, lines: E, stages: E, points: E, acc: E, rec: E, draft: E, box: E, dist: E, netz: E, drohnen: E,
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#F2EFE9' } },
@@ -64,18 +64,30 @@ export function buildStyle() {
       V('place-s', 'symbol', 'place', cls('village', 'hamlet', 'suburb', 'isolated_dwelling', 'neighbourhood', 'quarter', 'island'), halo('#333'), text(['interpolate', ['linear'], ['zoom'], 9, 10, 15, 14]), { minzoom: 9 }),
       V('place-t', 'symbol', 'place', cls('city', 'town'), halo('#1A1A1A'), text(['interpolate', ['linear'], ['zoom'], 5, 11, 13, 18]), { minzoom: 5 }),
       V('place-c', 'symbol', 'place', cls('country', 'continent'), halo('#5B2A5B'), text(12, FB), { maxzoom: 7 }),
+      // Zusatzebenen: Handyempfang und Drohnenzonen
+      { id: 'x-netz', type: 'fill', source: 'netz', layout: { visibility: 'none' }, paint: { 'fill-color': '#5A2A6E', 'fill-antialias': false, 'fill-opacity': ['match', ['get', 'k'], 'kein', .42, .16] } },
+      { id: 'x-drohnen', type: 'fill', source: 'drohnen', layout: { visibility: 'none' }, paint: { 'fill-color': XC, 'fill-opacity': .2 } },
+      { id: 'x-drohnen-l', type: 'line', source: 'drohnen', layout: { visibility: 'none' }, paint: { 'line-color': XC, 'line-width': 1.6 } },
+      { id: 'x-drohnen-n', type: 'symbol', source: 'drohnen', minzoom: 9, layout: { visibility: 'none', 'text-field': ['get', 'n'], 'text-font': F, 'text-size': 11, 'text-max-width': 9 }, paint: { 'text-color': '#5B1420', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
       // eigene Inhalte
-      { id: 'u-area', type: 'fill', source: 'areas', filter: ['!=', ['get', 'hz'], 1], paint: { 'fill-color': ['get', 'color'], 'fill-opacity': .16 } },
+      { id: 'u-area', type: 'fill', source: 'areas', filter: ['all', ['!=', ['get', 'hz'], 1], ['!=', ['get', 'type'], 'rahmen']], paint: { 'fill-color': ['get', 'color'], 'fill-opacity': .16 } },
       { id: 'u-area-h', type: 'fill', source: 'areas', filter: ['==', ['get', 'hz'], 1], paint: { 'fill-pattern': ['concat', 'h-', ['get', 'type']] } },
-      { id: 'u-area-l', type: 'line', source: 'areas', paint: { 'line-color': ['get', 'color'], 'line-width': 2 } },
-      { id: 'u-line-c', type: 'line', source: 'lines', paint: { 'line-color': '#fff', 'line-width': 6 }, layout: { 'line-join': 'round' } },
-      { id: 'u-line', type: 'line', source: 'lines', paint: { 'line-color': ['get', 'color'], 'line-width': 3.5, 'line-dasharray': [2, 1] }, layout: { 'line-join': 'round' } },
+      { id: 'u-area-l', type: 'line', source: 'areas', filter: ['!=', ['get', 'type'], 'rahmen'], paint: { 'line-color': ['get', 'color'], 'line-width': 2 }, layout: { 'line-join': 'round' } },
+      { id: 'u-frame', type: 'line', source: 'areas', filter: ['==', ['get', 'type'], 'rahmen'], paint: { 'line-color': ['get', 'color'], 'line-width': 2.2, 'line-dasharray': [6, 2, 1, 2] }, layout: { 'line-join': 'round' } },
+      { id: 'u-frame-n', type: 'symbol', source: 'areas', minzoom: 10, filter: ['==', ['get', 'type'], 'rahmen'], layout: { 'symbol-placement': 'line', 'symbol-spacing': 420, 'text-field': 'Einträge bis hier', 'text-font': F, 'text-size': 11, 'text-offset': [0, -.9] }, paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#fff', 'text-halo-width': 1.6 } },
+      { id: 'u-line-c', type: 'line', source: 'lines', filter: ['!=', ['get', 'type'], 'alternative'], paint: { 'line-color': '#fff', 'line-width': 6 }, layout: { 'line-join': 'round' } },
+      { id: 'u-line', type: 'line', source: 'lines', filter: ['==', ['get', 'solid'], 1], paint: { 'line-color': ['get', 'color'], 'line-width': 2.6 }, layout: { 'line-join': 'round' } },
+      { id: 'u-line-d', type: 'line', source: 'lines', filter: ['all', ['!=', ['get', 'solid'], 1], ['!=', ['get', 'type'], 'alternative']], paint: { 'line-color': ['get', 'color'], 'line-width': 3.5, 'line-dasharray': [2, 1] }, layout: { 'line-join': 'round' } },
+      { id: 'u-alt-c', type: 'line', source: 'lines', filter: ['==', ['get', 'type'], 'alternative'], paint: { 'line-color': '#fff', 'line-width': 6, 'line-opacity': .7 }, layout: { 'line-join': 'round' } },
+      { id: 'u-alt', type: 'line', source: 'lines', filter: ['==', ['get', 'type'], 'alternative'], paint: { 'line-color': ['get', 'color'], 'line-width': 3.6, 'line-dasharray': [2.4, 1.8] }, layout: { 'line-join': 'round' } },
+      { id: 'u-alt-n', type: 'symbol', source: 'lines', minzoom: 11, filter: ['==', ['get', 'type'], 'alternative'], layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'name'], 'text-font': FB, 'text-size': 11, 'text-offset': [0, -1] }, paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#fff', 'text-halo-width': 1.8 } },
       { id: 'u-rec', type: 'line', source: 'rec', paint: { 'line-color': '#0A5FD0', 'line-width': 3, 'line-dasharray': [1, 1.2] }, layout: { 'line-join': 'round' } },
       { id: 'u-stage-c', type: 'line', source: 'stages', paint: { 'line-color': '#fff', 'line-width': 7 }, layout: { 'line-join': 'round', 'line-cap': 'round' } },
       { id: 'u-stage', type: 'line', source: 'stages', paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['==', ['get', 'active'], 1], 5, 3.6] }, layout: { 'line-join': 'round', 'line-cap': 'round' } },
       { id: 'u-stage-n', type: 'symbol', source: 'stages', minzoom: 9, layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': FB, 'text-size': 12, 'text-offset': [0, -1] }, paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#fff', 'text-halo-width': 2 } },
       { id: 'u-acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#0A5FD0', 'fill-opacity': .12, 'fill-outline-color': '#0A5FD0' } },
       { id: 'u-point', type: 'symbol', source: 'points', layout: { 'icon-image': ['concat', 't-', ['get', 'type']], 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, .55, 13, .85, 16, 1.05], 'text-field': ['step', ['zoom'], '', 13, ['get', 'name']], 'text-font': FB, 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 1.2], 'text-optional': true, 'text-max-width': 10, 'symbol-sort-key': ['case', ['==', ['get', 'hz'], 1], 1, 0] }, paint: { 'text-color': '#1B2A38', 'text-halo-color': '#fff', 'text-halo-width': 1.6 } },
+      { id: 'u-dist', type: 'symbol', source: 'dist', minzoom: 11, layout: { 'text-field': ['get', 't'], 'text-font': FB, 'text-size': 10.5, 'text-anchor': 'bottom', 'text-offset': [0, -1.15], 'symbol-sort-key': ['get', 'd'] }, paint: { 'text-color': '#8A0F22', 'text-halo-color': '#fff', 'text-halo-width': 1.8 } },
       { id: 'u-box', type: 'line', source: 'box', paint: { 'line-color': '#0A5FD0', 'line-width': 2, 'line-dasharray': [3, 2] } },
       { id: 'u-draft-f', type: 'fill', source: 'draft', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#0A5FD0', 'fill-opacity': .15 } },
       { id: 'u-draft', type: 'line', source: 'draft', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#0A5FD0', 'line-width': 3 } },
@@ -84,9 +96,10 @@ export function buildStyle() {
   };
 }
 // Welche Ebenen gehören zu welcher Karte? Nicht sichtbare Quellen laden nichts.
-export function showBase(map, base, slope, useVector, dark) {
+export function showBase(map, base, slope, useVector, dark, extra = {}) {
   const vis = id => {
     if (id === 'bg' || id.startsWith('u-')) return true;
+    if (id.startsWith('x-')) return !!extra[id.split('-')[1]];
     if (id === 'slope') return slope;
     if (id === 'osm') return base === 'karte' && !useVector;
     if (id.startsWith('topo-')) return base === 'topo';
@@ -103,6 +116,8 @@ const L = '#C3CCD2', DARK = {
   'topo-hill': { 'hillshade-shadow-color': '#000000', 'hillshade-highlight-color': '#4C5358', 'hillshade-accent-color': '#000000' }, 'topo-cont': { 'line-color': '#B07A4A' }, 'topo-clab': { 'text-color': '#D9A877', 'text-halo-color': '#000' },
   'v-path': { 'line-color': '#FF9B62' }, 'v-track': { 'line-color': '#C79A5C' }, 'v-rail': { 'line-color': '#8A8F93' }, 'v-lift': { 'line-color': '#AEB5BA' },
   'u-line-c': { 'line-color': '#000' }, 'u-stage-c': { 'line-color': '#000' }, 'u-stage-n': { 'text-halo-color': '#000' }, 'u-rec': { 'line-color': '#6BA8FF' }, 'u-acc': { 'fill-color': '#6BA8FF', 'fill-opacity': .2, 'fill-outline-color': '#6BA8FF' }, 'u-point': { 'text-color': '#F1F4F6', 'text-halo-color': '#000' }, 'u-area': { 'fill-opacity': .2 },
+  'x-netz': { 'fill-color': '#B79CFF', 'fill-opacity': ['match', ['get', 'k'], 'kein', .4, .15] }, 'x-drohnen': { 'fill-color': XD }, 'x-drohnen-l': { 'line-color': XD }, 'x-drohnen-n': { 'text-color': '#F1D6DA', 'text-halo-color': '#000' },
+  'u-frame-n': { 'text-halo-color': '#000' }, 'u-alt-c': { 'line-color': '#000' }, 'u-alt-n': { 'text-halo-color': '#000' }, 'u-dist': { 'text-color': '#FFC2CC', 'text-halo-color': '#000' },
   'u-box': { 'line-color': '#6BA8FF' }, 'u-draft-f': { 'fill-color': '#6BA8FF', 'fill-opacity': .22 }, 'u-draft': { 'line-color': '#6BA8FF' },
 };
 for (const [k, c] of [['minor', '#5B646B'], ['tert', '#6B757C'], ['sec', '#8B8D55'], ['prim', '#A67B45'], ['trunk', '#A9654E'], ['mway', '#A8566A']]) { DARK[`v-${k}`] = { 'line-color': c }; DARK[`v-${k}-c`] = { 'line-color': '#000' }; }

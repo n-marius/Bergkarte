@@ -30,6 +30,8 @@ export const TYPES = [
   T('umkehr', 'Umkehrpunkt', 'Tour', ORANGE, 'umkehr'),
   T('treff', 'Treffpunkt', 'Tour', TINTE, 'treff'),
   T('korridor', 'Korridor', 'Tour', GRUEN, 'weg'),
+  T('alternative', 'Alternativroute', 'Tour', VIOLETT, 'weg'),
+  T('rahmen', 'Erfasstes Gebiet', 'Tour', GRAU, 'weg'),
   T('lager', 'Lagerplatz', 'Unterkunft und Versorgung', GRUEN, 'lager'),
   T('huette', 'Hütte', 'Unterkunft und Versorgung', GRUEN, 'huette'),
   T('schutz', 'Biwak, Schutzraum', 'Unterkunft und Versorgung', GRUEN, 'schutz'),

@@ -25,9 +25,13 @@ Koordinaten in WGS84, Dezimalgrad mit Punkt, mindestens 5 Nachkommastellen. Date
 
 - **Radius** in ganzen Metern, ohne Einheit.
 - **Notiz** (optional) in `<desc>`, direkt nach `<name>`.
-- **Höhen:** Jeder Punkt eines Tagesabschnitts braucht `<ele>` in Metern, sonst fehlen Höhenprofil und Gehzeit. Bei Flächen und Linien weglassen.
+- **Höhen:** Jeder Punkt eines Tagesabschnitts braucht `<ele>` in Metern, sonst fehlen Höhenprofil und Gehzeit. Bei Flächen und Linien weglassen, außer bei Alternativrouten.
 - **Aussparungen:** weitere `<trkseg>` im selben `<trk>`. Sie müssen ganz innerhalb des Umrisses liegen. Getrennte Flächen bekommen je einen eigenen `<trk>`.
 - **Punktdichte:** Tagesabschnitte höchstens etwa alle 25 bis 50 m ein Punkt. Umrisse dürfen vereinfacht werden, aber nur so, dass Gefahrenflächen nicht kleiner und der Korridor nicht größer wird.
+- **Umrisse glatt zeichnen:** Rasterkanten (Treppenstufen) vor dem Export glätten und danach am Höhenmodell prüfen, dass der Korridor kein ungeprüftes Gelände einschließt.
+- **Umrisse am Gelände ausrichten:** Sperrzonen, Schluchten, Seen und Steilhänge folgen dem tatsächlichen Rand. Ein Kreis nur, wenn die Ausdehnung nicht genauer bekannt ist.
+- **Alternativrouten** als Linie mit `bk:typ` = `alternative`, mit `<ele>`. Die App zeichnet sie gestrichelt mit Namen. Als Tagesabschnitt zählen sie nicht.
+- **Rahmen:** eine Fläche mit `bk:typ` = `rahmen` zeigt, wie weit die Eintragungen reichen. Innerhalb müssen alle Gefahren erfasst sein. In die Notiz gehört, was erfasst wurde und was nicht. Er wird nur als Umriss gezeichnet.
 - **Hin- und Rückweg** auf derselben Spur bleiben in einem Tagesabschnitt und werden ausgeschrieben, also hin und wieder zurück.
 
 ## Korridor
@@ -40,7 +44,7 @@ Nur diese Kürzel sind erlaubt. Symbol und Farbe folgen daraus.
 
 **Gefahren:** lawine = Lawinenhang, wechte = Wechte, spalte = Gletscherspalten, rinne = Rinne, Triebschnee, eis = Vereiste Stelle, see = See, Seeeis, absturz = Absturzkante, Schlucht, steil = Steilhang, steinschlag = Steinschlag, block = Blockwerk, Geröll, furt = Bach, Furt, sumpf = Sumpf, Schneematsch, sicht = Orientierung schwierig, wind = Windexponiert, gewitter = Gewitterexponiert, heiss = Heiße Quelle, heißer Boden, gas = Vulkangas, vulkan = Vulkanische Aktivität, sperr = Sperrzone, tiere = Tiere, Herdenschutz, gefahr = Andere Gefahr
 
-**Orte und Flächen:** weg = Wegpunkt, start = Start, ziel = Ziel, umkehr = Umkehrpunkt, treff = Treffpunkt, korridor = Korridor (nur als Fläche), lager = Lagerplatz, huette = Hütte, schutz = Biwak, Schutzraum, wasser = Trinkwasser, depot = Depot, gipfel = Gipfel, pass = Pass, Sattel, aussicht = Aussicht, denkmal = Sehenswürdigkeit, foto = Fotostelle, bruecke = Brücke, Übergang, schneefeld = Schneefeld, parken = Parkplatz, halt = Haltestelle, empfang = Handyempfang, hilfe = Rettung, Erste Hilfe
+**Orte und Flächen:** weg = Wegpunkt, start = Start, ziel = Ziel, umkehr = Umkehrpunkt, treff = Treffpunkt, korridor = Korridor (nur als Fläche), alternative = Alternativroute (nur als Linie), rahmen = Erfasstes Gebiet (nur als Fläche), lager = Lagerplatz, huette = Hütte, schutz = Biwak, Schutzraum, wasser = Trinkwasser, depot = Depot, gipfel = Gipfel, pass = Pass, Sattel, aussicht = Aussicht, denkmal = Sehenswürdigkeit, foto = Fotostelle, bruecke = Brücke, Übergang, schneefeld = Schneefeld, parken = Parkplatz, halt = Haltestelle, empfang = Handyempfang, hilfe = Rettung, Erste Hilfe
 
 ## Beispiel
 
@@ -65,4 +69,5 @@ Die Koordinaten sind erfunden.
 3. Jeder Tag beginnt dort, wo der vorige endet.
 4. Kleinsten Abstand der Route zu jeder Gefahr berechnen und nennen.
 5. Anteil der Route im Korridor berechnen. Er muss 100 % sein. Fehlt etwas, die Stelle nennen und den Korridor nicht ohne Geländeprüfung erweitern.
-6. Dem Nutzer eine kurze Liste schicken: Länge je Tag, Anzahl der Punkte, Linien und Flächen, dazu je Gefahr der kleinste Abstand der Route.
+6. Prüfen, dass alle Gefahren innerhalb des Rahmens liegen oder dort abgeschnitten sind.
+7. Dem Nutzer eine kurze Liste schicken: Länge je Tag, Anzahl der Punkte, Linien und Flächen, dazu je Gefahr der kleinste Abstand der Route.

@@ -16,10 +16,17 @@ Seite in Safari öffnen, Teilen-Taste, „Zum Home-Bildschirm“. Danach nur noc
 
 [GPX-FORMAT.md](GPX-FORMAT.md) beschreibt, wie Gefahren, Flächen und Tagesabschnitte in einer GPX-Datei stehen müssen.
 
+## Zusatzebenen für Island
+
+In der Kartenansicht lassen sich zwei Ebenen einschalten. Sie liegen als Dateien in `layers/` und funktionieren offline (Stand 28.12.2026).
+
+- **Kein Handyempfang** (`netz.json`): berechnete 4G-Abdeckung aller Anbieter im Freien, Quelle Fjarskiptastofa über gis.natt.is, auf ein 100-m-Raster zusammengefasst. Lücken unter etwa 0,12 km² sind nicht dargestellt.
+- **Drohnenzonen** (`drohnen.json`): Verbots- und Bedingungszonen der Samgöngustofa, dazu Schutzgebiete der Náttúruverndarstofnun. Kontrollzonen der Flughäfen, NOTAMs und zeitweilige Sperrungen fehlen.
+
 ## Grenzen
 
 - iOS hält Web-Apps an, sobald das iPhone gesperrt oder die App gewechselt wird. Ortung und Aufzeichnung laufen nur im Vordergrund.
-- Die App zeigt den Abstand zur nächsten eingetragenen Gefahr an, warnt aber nicht.
+- Die App zeigt den Abstand zu eingetragenen Gefahren an, warnt aber nicht.
 - Die Hangneigung stammt aus groben Höhendaten und ersetzt keine Beurteilung im Gelände.
 
 ## Datenquellen

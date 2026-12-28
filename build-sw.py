@@ -1,6 +1,6 @@
 # Erzeugt sw.js mit Dateiliste und Prüfsumme. Nach jeder Änderung an der App ausführen: python3 build-sw.py
 import glob,hashlib,json,os
-F=sorted(f for p in('index.html','app.css','manifest.webmanifest','js/*.js','vendor/*.js','vendor/*.css','fonts/*/*.pbf','icons/*.png') for f in glob.glob(p))
+F=sorted(f for p in('index.html','app.css','manifest.webmanifest','js/*.js','vendor/*.js','vendor/*.css','fonts/*/*.pbf','icons/*.png','layers/*.json') for f in glob.glob(p))
 v=hashlib.sha256(b''.join(f.encode()+open(f,'rb').read() for f in F)).hexdigest()[:12]
 open('sw.js','w').write("""// Erzeugt durch build-sw.py, nicht von Hand ändern
 const V='bk-%s',F=%s;
