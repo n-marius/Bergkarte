@@ -69,7 +69,7 @@ export function parseGpx(text) {
 const X = s => String(s ?? '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 const P = (n, p) => `<${n} lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}">${p[2] != null ? `<ele>${Math.round(p[2] * 10) / 10}</ele>` : ''}`;
 export function toGpx(name, stages, items) {
-  const o = [`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Bergkarte" xmlns="http://www.topografix.com/GPX/1/1" xmlns:bk="https://github.com/n-marius/bergkarte">\n<metadata><name>${X(name)}</name></metadata>`];
+  const o = [`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Bergkarte" xmlns="http://www.topografix.com/GPX/1/1" xmlns:bk="https://github.com/n-marius/Bergkarte">\n<metadata><name>${X(name)}</name></metadata>`];
   for (const i of items.filter(i => i.kind === 'point' || i.kind === 'circle')) o.push(`${P('wpt', i.coords[0])}<name>${X(i.name)}</name>${i.note ? `<desc>${X(i.note)}</desc>` : ''}<sym>${X(typeOf(i.type).name)}</sym><extensions><bk:typ>${i.type}</bk:typ>${i.kind === 'circle' ? `<bk:radius>${i.radius}</bk:radius>` : ''}</extensions></wpt>`);
   const seg = c => `<trkseg>${c.map(p => P('trkpt', p) + '</trkpt>').join('')}</trkseg>`;
   for (const s of stages) o.push(`<trk><name>${X(s.name)}</name>${seg(s.coords)}</trk>`);
