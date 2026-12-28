@@ -61,7 +61,9 @@ function delBtn(label, fn) { let arm = 0; const b = btn(label, () => { if (Date.
 
 // ---------- Karte ----------
 setupProtocols();
-const map = new maplibregl.Map({ container: 'map', style: buildStyle(), center: [10.4, 51.2], zoom: 5, maxZoom: 19, attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, fadeDuration: 0, pixelRatio: Math.min(devicePixelRatio || 1, 2), renderWorldCopies: false, localIdeographFontFamily: 'sans-serif', maxTileCacheZoomLevels: 3, clickTolerance: 6 });
+let map;
+try { map = new maplibregl.Map({ container: 'map', canvasContextAttributes: { powerPreference: 'low-power' }, style: buildStyle(), center: [10.4, 51.2], zoom: 5, maxZoom: 19, attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, fadeDuration: 0, pixelRatio: Math.min(devicePixelRatio || 1, 2), renderWorldCopies: false, localIdeographFontFamily: 'sans-serif', maxTileCacheZoomLevels: 3, clickTolerance: 6 }); }
+catch (e) { document.body.replaceChildren(h('p', { style: 'padding:80px 24px' }, 'Dieser Browser kann die Karte nicht zeichnen, weil WebGL fehlt. Öffne die Seite in Safari.')); throw e; }
 map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
 map.on('error', () => {}); // fehlende Kacheln sind offline normal
 const ready = new Promise(ok => map.once('style.load', ok));
