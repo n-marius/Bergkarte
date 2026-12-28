@@ -38,7 +38,7 @@ Koordinaten in WGS84, Dezimalgrad mit Punkt, mindestens 5 Nachkommastellen. Date
 
 Die ganze Route einschließlich Start und Ziel muss im Korridor liegen. Jede Alternativroute bekommt einen eigenen, ebenso geprüften Korridor, der lückenlos an den Hauptkorridor anschließt. Der Name nennt die Alternative. Aneinander grenzende Korridore behandelt die App als ein Gebiet: Der angezeigte Abstand zum Korridorrand zählt gemeinsame Kanten nicht mit.
 
-Prüfgrundlage ist ein Höhenmodell mit 2 m Raster, wo es eins gibt (nördlich von 60° z. B. ArcticDEM, frei abrufbar). Geprüft werden Hangneigung, Stufen, Wasserflächen und der Auslauf von Lawinenhängen, nicht nur die Linie.
+Prüfgrundlage ist ein Höhenmodell mit 2 m Raster, wo es eins gibt (nördlich von 60° z. B. ArcticDEM, frei abrufbar). Geprüft werden Hangneigung, Stufen, Wasserflächen und der Auslauf von Lawinenhängen, nicht nur die Linie. Bäche und erkennbare Gräben kommen als Gefahr (`furt`) in die Datei. Route, Alternativen und Korridore queren sie nicht. Geht es nicht anders, muss die Querung belegt begehbar sein (z. B. Brücke), sonst entfällt die Variante.
 
 ## Typen
 
