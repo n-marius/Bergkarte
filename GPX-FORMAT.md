@@ -4,7 +4,7 @@ Anleitung für den Chat, der eine Tour erarbeitet hat und sie an die App überge
 
 ## Auftrag
 
-Erzeuge aus dem zuletzt gültigen Stand der Tour **eine einzige GPX-Datei** in diesem Format und sende sie dem Nutzer als Datei.
+Erzeuge aus dem zuletzt gültigen Stand der Tour **eine einzige GPX-Datei** in diesem Format und lege sie im Repo `n-marius/Bergkarte` unter `touren/` ab. Führe dort `python3 build-touren.py` aus und übertrage GPX-Datei und `touren/index.json` zusammen auf `main`. Die App lädt die Tour dann von selbst. Eine geänderte Tour behält ihren Dateinamen. Ohne Zugriff auf das Repo sendest du dem Nutzer die Datei zum Importieren.
 
 - Nimm die Koordinaten aus den eigenen Daten und Skripten (Höhenmodell, Route, Korridor), nie aus dem Gedächtnis und nie von einer Karte abgelesen. Fehlen die Arbeitsdateien, berechne sie mit denselben Skripten und Parametern neu und vergleiche Länge und Abstände mit den zuletzt genannten Werten. Gelingt das nicht, sag es, statt Werte zu schätzen.
 - Übernimm jede Gefahr, die in der Karte, im Roadbook oder im Chat genannt wurde. Zeichne sie als Fläche oder Linie, wenn die Ausdehnung bekannt ist. Ein einzelner Punkt genügt nur für punktförmige Gefahren.
@@ -64,7 +64,7 @@ Die Koordinaten sind erfunden.
 </gpx>
 ```
 
-## Prüfung vor dem Senden
+## Prüfung vor dem Veröffentlichen
 
 1. Datei mit einem XML-Parser einlesen, jedes `bk:typ` gegen die Liste prüfen.
 2. Alle Umrisse geschlossen, Aussparungen vollständig innen.

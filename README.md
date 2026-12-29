@@ -1,6 +1,6 @@
 # Bergkarte
 
-Web-App für das iPhone: GPS auf OSM- und Topo-Karte, offline nutzbar, mit Touren in Tagesabschnitten und Gefahrenstellen. Weltweit einsetzbar. Alle Einträge bleiben auf dem Gerät.
+Web-App für das iPhone: GPS auf OSM- und Topo-Karte, offline nutzbar, mit Touren in Tagesabschnitten und Gefahrenstellen. Weltweit einsetzbar. Eigene Einträge bleiben auf dem Gerät, Touren kommen aus dem Ordner `touren/` in diesem Repo.
 
 ## Veröffentlichen
 
@@ -11,6 +11,23 @@ Nach jeder Änderung an den Dateien `python3 build-sw.py` ausführen, sonst blei
 ## Installieren
 
 Seite in Safari öffnen, Teilen-Taste, „Zum Home-Bildschirm“. Danach nur noch über das Symbol öffnen, denn Safari und die installierte App haben getrennte Speicher.
+
+## Touren im Repo
+
+Die App liest `touren/index.json` beim Öffnen (höchstens alle 10 Minuten) und lädt neue oder geänderte Touren von selbst. Danach liegen sie auf dem Gerät und funktionieren offline.
+
+Tour hinzufügen oder ändern:
+
+1. GPX-Datei nach [GPX-FORMAT.md](GPX-FORMAT.md) in `touren/` ablegen. Eine geänderte Tour behält ihren Dateinamen, sonst gilt sie als neue Tour.
+2. `python3 build-touren.py` ausführen. Das prüft die Dateien und schreibt das Verzeichnis neu.
+3. Beides auf `main` übertragen. `build-sw.py` ist dafür nicht nötig.
+
+Verhalten der App:
+
+- Während einer Führung oder Aufzeichnung wird keine Tour ausgetauscht. Die neue Fassung wartet, bis sie beendet ist.
+- Eigene und selbst geänderte Einträge bleiben bei einer neuen Fassung erhalten. Ausgeblendetes und Gelöschtes bleibt es, solange der Eintrag im Repo unverändert ist.
+- Wird eine Datei aus dem Repo entfernt, bleibt die Tour auf dem Gerät.
+- Repo und Seite sind öffentlich, also auch die Touren.
 
 ## Touren aus anderen Quellen
 

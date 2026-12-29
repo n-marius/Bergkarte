@@ -5,7 +5,8 @@ import { net, online, setupProtocols, addHeights, elevation, plan, download, are
 import { buildStyle, showBase, paintMap } from './style.js';
 import { gps, start as gpsStart, stop as gpsStop, once as gpsOnce, reschedule } from './gps.js';
 import { parseGpx, toGpx } from './gpx.js';
-const VERSION = '1.3.0';
+import { loadIndex, loadTour, merge } from './repo.js';
+const VERSION = '1.4.0';
 const $ = s => document.querySelector(s);
 const COLORS = ['#A3007D', '#0A5FD0', '#1D7A3E', '#C65102', '#5B3FA6', '#14212B'], COLORS_D = ['#FF6BDD', '#6BA8FF', '#5FD08A', '#FF9A4D', '#B79CFF', '#E3E9ED'];
 
@@ -267,6 +268,7 @@ async function wake(v) {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { flushSeen(); return; }
   if (S.wantWake) wake(true);
+  if (document.documentElement.dataset.ready) syncRepo();
 });
 
 // ---------- Offline ----------
@@ -422,11 +424,66 @@ const saveTour = async t => { await db.put('tours', t); redraw(); if (!S.draft) 
 const saveNav = () => db.put('kv', S.nav ? { tour: S.nav.tour, stage: S.nav.stage } : null, 'nav');
 const stats = c => { const m = G.length(c), k = G.climb(c); return { m, k, min: G.hikeTime(m, k, S.set.pace) }; };
 const statTxt = s => `${G.fmtM(s.m)}${s.k ? `, ${Math.round(s.k.up)} m auf, ${Math.round(s.k.down)} m ab` : ''}, ${G.fmtMin(s.min)}`;
+// ---------- Touren aus dem Repo ----------
+// Verzeichnis abrufen und neue oder geänderte Touren übernehmen. Danach liegen sie auf dem Gerät und gehen offline.
+const repo = { list: null, wait: {}, t: 0, busy: null, msg: '' };
+const day = d => d?.split('-').reverse().join('.') || '';
+function syncRepo(force) {
+  if (repo.busy) return repo.busy;
+  if (!online() || (!force && Date.now() - repo.t < 600000)) return Promise.resolve();
+  return repo.busy = (async () => {
+    try {
+      repo.list = await loadIndex(); repo.t = Date.now(); repo.msg = '';
+      for (const e of repo.list) {
+        const old = S.tours.find(t => t.repo?.datei === e.datei);
+        if (old ? old.repo.pruef === e.pruef : S.set.repoWeg?.[e.datei]) { delete repo.wait[e.datei]; continue; }
+        // Während Führung, Aufzeichnung oder Zeichnen wird nichts ausgetauscht
+        if (old && force !== e.datei && (S.nav?.tour === old.id || S.rec || S.draft)) { repo.wait[e.datei] = true; continue; }
+        try { await takeRepo(e, old); delete repo.wait[e.datei]; } catch (x) { repo.msg = x.message === 'Prüfsumme' ? 'Eine Tour wird gerade veröffentlicht. Bitte in ein paar Minuten noch einmal aktualisieren.' : `„${e.name}“ konnte nicht geladen werden.`; repo.t = 0; }
+      }
+    } catch { repo.msg = 'Die Touren im Repo sind gerade nicht erreichbar.'; }
+    finally { repo.busy = null; }
+  })();
+}
+async function takeRepo(e, old) {
+  const p = await loadTour(e), m = merge(old, S.items, p, e, db.uid);
+  if (!old) {
+    m.tour.color = COLORS[S.tours.length % COLORS.length];
+    // Früherer Handimport derselben Tour: ausblenden, nicht löschen
+    for (const t of S.tours) if (!t.repo && t.name === m.tour.name && S.nav?.tour !== t.id) { t.name += ' (alter Import)'; t.visible = false; await db.put('tours', t); }
+  }
+  await db.putMany('items', m.put.map(i => [undefined, i])); if (m.copy) await db.put('tours', m.copy); await db.put('tours', m.tour); await db.delMany('items', m.del);
+  const gone = new Set([...m.del, ...m.put.map(i => i.id)]);
+  S.items = [...S.items.filter(i => !gone.has(i.id)), ...m.put]; S.tours = old ? S.tours.map(t => t === old ? m.tour : t) : [...S.tours, m.tour]; if (m.copy) S.tours.push(m.copy);
+  if (S.nav?.tour === m.tour.id) { S.nav = { tour: m.tour.id, stage: (m.tour.stages.find(s => s.id === S.nav.stage) || m.tour.stages[0]).id, at: null }; saveNav(); }
+  if (S.set.repoWeg?.[e.datei]) { delete S.set.repoWeg[e.datei]; saveSet(); }
+  redraw(); check(); paintDock(); toast(old ? `„${m.tour.name}“ aktualisiert, Stand ${day(e.stand)}` : `„${m.tour.name}“ geladen`);
+}
+async function takeNow(e, b) {
+  if (!online()) return toast('Dafür brauchst du Netz und den Offline-Modus aus.');
+  b.disabled = true; await repo.busy; if (S.set.repoWeg) delete S.set.repoWeg[e.datei]; await syncRepo(e.datei);
+  if (!S.tours.some(t => t.repo?.datei === e.datei)) (S.set.repoWeg ||= {})[e.datei] = true; // Laden misslungen
+  saveSet(); if (repo.msg) toast(repo.msg); refresh();
+}
+function repoPart(b) {
+  const l = repo.list || [], out = l.filter(e => S.set.repoWeg?.[e.datei]), wait = l.filter(e => repo.wait[e.datei]);
+  b.append(h('h3', {}, 'Touren im Repo'));
+  for (const e of wait) b.append(row(e.name, `Neue Fassung vom ${day(e.stand)}. Wird nach Führung oder Aufzeichnung übernommen.`, btn('Jetzt', ev => takeNow(e, ev.currentTarget))));
+  for (const e of out) b.append(row(e.name, 'Auf diesem Gerät gelöscht', btn('Laden', ev => takeNow(e, ev.currentTarget))));
+  b.append(h('p', { cls: 'hint' }, repo.msg || (repo.t ? `Zuletzt abgeglichen um ${clock(new Date(repo.t))}.` : online() ? 'Wird beim Öffnen der App abgeglichen.' : 'Kein Abgleich ohne Netz. Geladene Touren bleiben verfügbar.')),
+    h('div', { cls: 'btns' }, btn('Touren aktualisieren', async ev => {
+      if (!online()) return toast('Dafür brauchst du Netz und den Offline-Modus aus.');
+      const st = () => S.tours.map(t => t.repo?.pruef).join(), n = st(); ev.currentTarget.disabled = true; await repo.busy; await syncRepo(true);
+      if (repo.msg) toast(repo.msg); else if (n === st()) toast(Object.keys(repo.wait).length ? 'Eine neue Fassung wartet auf das Ende der Führung.' : 'Alle Touren sind aktuell.'); refresh();
+    }, 'pri')));
+}
 function tourList() {
+  if (!repo.busy && online() && Date.now() - repo.t >= 600000) syncRepo().then(() => { if (stack.at(-1)?.title === 'Touren') refresh(); });
   sheet('Touren', b => {
-    if (!S.tours.length) b.append(h('p', {}, 'Noch keine Tour. Importiere eine GPX-Datei oder zeichne eine Route.'));
-    for (const t of S.tours) { const m = t.stages.reduce((a, s) => a + G.length(s.coords), 0), n = S.items.filter(i => i.tour === t.id).length; b.append(h('div', { cls: 'row' }, h('button', { cls: 'main', on: { click: () => tourSheet(t.id) } }, h('i', { cls: 'swatch', style: `background:${stageColor(t, 0)}` }), h('span', {}, t.name, h('small', {}, `${t.stages.length} ${t.stages.length === 1 ? 'Tag' : 'Tage'}, ${G.fmtM(m)}, ${n} ${n === 1 ? 'Eintrag' : 'Einträge'}`))), h('button', { cls: 'ib', 'aria-label': t.visible === false ? 'Einblenden' : 'Ausblenden', on: { click: async () => { t.visible = t.visible === false; await saveTour(t); check(); refresh(); } } }, ic(t.visible === false ? 'eyeoff' : 'eye')))); }
-    b.append(h('div', { cls: 'btns' }, btn('Importieren', () => pickFile(), 'pri', 'import'), btn('Neue Tour', () => { const t = { id: db.uid(), name: 'Neue Tour', color: COLORS[S.tours.length % COLORS.length], stages: [] }; S.tours.push(t); saveTour(t); tourSheet(t.id); })));
+    if (!S.tours.length) b.append(h('p', {}, 'Noch keine Tour auf dem Gerät.'));
+    for (const t of S.tours) { const m = t.stages.reduce((a, s) => a + G.length(s.coords), 0), n = S.items.filter(i => i.tour === t.id).length; b.append(h('div', { cls: 'row' }, h('button', { cls: 'main', on: { click: () => tourSheet(t.id) } }, h('i', { cls: 'swatch', style: `background:${stageColor(t, 0)}` }), h('span', {}, t.name, h('small', {}, `${t.stages.length} ${t.stages.length === 1 ? 'Tag' : 'Tage'}, ${G.fmtM(m)}, ${n} ${n === 1 ? 'Eintrag' : 'Einträge'}${t.repo ? `. Repo, Stand ${day(t.repo.stand)}` : ''}`))), h('button', { cls: 'ib', 'aria-label': t.visible === false ? 'Einblenden' : 'Ausblenden', on: { click: async () => { t.visible = t.visible === false; await saveTour(t); check(); refresh(); } } }, ic(t.visible === false ? 'eyeoff' : 'eye')))); }
+    repoPart(b);
+    b.append(h('h3', {}, 'Eigene Touren'), h('div', { cls: 'btns' }, btn('Importieren', () => pickFile(), '', 'import'), btn('Neue Tour', () => { const t = { id: db.uid(), name: 'Neue Tour', color: COLORS[S.tours.length % COLORS.length], stages: [] }; S.tours.push(t); saveTour(t); tourSheet(t.id); })));
     const free = S.items.filter(i => !i.tour);
     if (free.length) { b.append(h('h3', {}, 'Einträge ohne Tour')); free.sort((a, c) => a.name.localeCompare(c.name, 'de')).forEach(i => b.append(itemRow(i))); }
   }, { root: true });
@@ -441,7 +498,7 @@ function tourSheet(id, root) {
     b.append(h('div', { cls: 'btns' }, btn('Abschnitt zeichnen', () => { const l = t.stages.at(-1)?.coords.at(-1); if (l) map.jumpTo({ center: l.slice(0, 2), zoom: Math.max(13, map.getZoom()) }); startDraft('stage', { tour: t.id, coords: l ? [l] : [] }); }), btn('Auf der Karte', () => { const c = [...t.stages.flatMap(s => s.coords), ...S.items.filter(i => i.tour === t.id).flatMap(i => i.coords)]; if (!c.length) return toast('Diese Tour ist noch leer.'); close(); fit(c); })));
     const its = S.items.filter(i => i.tour === t.id); if (its.length) { b.append(h('h3', {}, 'Gefahren und Orte')); its.sort((a, c) => typeOf(c.type).hazard - typeOf(a.type).hazard || a.name.localeCompare(c.name, 'de', { numeric: true })).forEach(i => b.append(itemRow(i))); }
     b.append(h('div', { cls: 'btns' }, btn('Karte offline speichern', () => offlineSheet(t)), btn('Als GPX senden', () => share(`${t.name}.gpx`, toGpx(t.name, t.stages, its)))),
-      h('div', { cls: 'btns' }, delBtn('Tour mit Einträgen löschen', async () => { S.tours = S.tours.filter(x => x !== t); S.items = S.items.filter(i => i.tour !== t.id); await db.del('tours', t.id); await db.delMany('items', its.map(i => i.id)); if (S.nav?.tour === t.id) { S.nav = null; saveNav(); } redraw(); check(); paintDock(); back(); if (!stack.length) close(); })));
+      h('div', { cls: 'btns' }, delBtn('Tour mit Einträgen löschen', async () => { S.tours = S.tours.filter(x => x !== t); S.items = S.items.filter(i => i.tour !== t.id); if (t.repo) { (S.set.repoWeg ||= {})[t.repo.datei] = true; saveSet(); } await db.del('tours', t.id); await db.delMany('items', its.map(i => i.id)); if (S.nav?.tour === t.id) { S.nav = null; saveNav(); } redraw(); check(); paintDock(); back(); if (!stack.length) close(); })));
   }, { root });
 }
 function profile(c) {
@@ -622,6 +679,7 @@ async function update() {
   if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   if (!S.tours.length && !S.items.length && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches) toast('Für den Offline-Betrieb: Teilen-Taste, dann „Zum Home-Bildschirm“.', 9000);
   navigator.storage?.persist?.().catch(() => {});
+  syncRepo(); addEventListener('online', () => syncRepo());
   document.documentElement.dataset.ready = '1';
 })();
 if (location.hostname === 'localhost') window.__bk = { S, map, gps, net, G, db, elevation };
